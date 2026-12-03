@@ -38,7 +38,7 @@ Destination apps are separate repositories, declared in `src/destinations.js`. S
 | ELO Sorter | [elosorter](https://github.com/KINGJNU-sakayume/elosorter) | – (sync only) | ✓ | ✓ (2026-11-07) |
 | Life Board | [board](https://github.com/KINGJNU-sakayume/board) | memos only (approved in Claude cards) | ✓ (board layout) | reads every app's tiles |
 
-**Where each app runs.** Every app connects from its GitHub Pages address, and Life Hub only accepts that exact address (`HUB_<APP>_REDIRECT_URI`). music connects from `https://<user>.github.io/music/lifehub/` (client document `…/music/lifehub-client.json`, `HUB_MUSIC_REDIRECT_URI`) and also from the owner's computer through its loopback callback (`HUB_MUSIC_LOCAL_REDIRECT_URI`, `http://127.0.0.1:5173/lifehub/`). Life Board also implements a local connection (`HUB_BOARD_LOCAL_REDIRECT_URI`, `http://127.0.0.1:8080/lifehub/`). The other `HUB_*_LOCAL_REDIRECT_URI` variables are accepted by the Hub, but those apps only start a connection from their Pages address, so leaving them empty is correct.
+**Where each app runs (settled 2026-12-03).** Every app except music is used from its GitHub Pages address, and Life Hub accepts that exact address (`HUB_<APP>_REDIRECT_URI`). music is local-first: it runs on the owner's Windows computer (`http://127.0.0.1:5173/`, where its git-ignored lyrics and 21:9 artwork live) and connects through its loopback callback (`HUB_MUSIC_LOCAL_REDIRECT_URI`, `http://127.0.0.1:5173/lifehub/`); its Pages deploy is manual and unused. Life Board also implements a local connection (`HUB_BOARD_LOCAL_REDIRECT_URI`, `http://127.0.0.1:8080/lifehub/`), but the board is used from Pages, so that variable, like the other `HUB_*_LOCAL_REDIRECT_URI` variables, stays empty. Browser storage is per address, so opening an app from `127.0.0.1` and from Pages makes two separate copies of its records; [docs/USAGE.md](docs/USAGE.md) is the one-page guide (bookmarks, daily flow, and the one-time cleanup with `scripts/audit-windows.ps1`).
 
 **music was renamed from potcast (2026-11-19).** The Hub serves `/music/v1/...` with the scopes `music:inbox` and `music:board`, and new grants get those. Until the rename is finished everywhere it also keeps the old names as aliases: `/potcast/v1/...` is served by the same handler, grants holding `potcast:*` scopes (or the `potcast` role) are accepted on both paths, the old callback in `HUB_POTCAST_REDIRECT_URI` / `HUB_POTCAST_LOCAL_REDIRECT_URI` still connects (and is read when the `HUB_MUSIC_*` variable is empty), the card's old URI `ui://life-hub/card-potcast.html` still reads, and rows stored as `potcast` are read as `music` (migration `0012_music_rename.sql` rewrites them). The aliases live in the `legacy` block of the music entry in `src/destinations.js` and can be removed later.
 
@@ -76,7 +76,8 @@ Node.js's experimental SQLite API runs the SQL migrations in an in-memory databa
 - `.github/workflows/`: `check.yml` (`npm run check`) and `deploy.yml` (manual Cloudflare deploy).
 - `examples/food-candidates.json`: fictional candidates for trying the API.
 - `AGENTS.md`: the boundaries for AI coding sessions (no real records in this public repository; only the owner approves).
-- `docs/`: `ARCHITECTURE.md`, `ROADMAP.md`, `P1_PRIVATE_API.md` (setup and security restrictions) and one document per stage or destination (`P2`–`P7`).
+- `scripts/audit-windows.ps1`: read-only Windows checkup — does each local repository folder match GitHub?
+- `docs/`: `USAGE.md` (where each app is used, and how), `ARCHITECTURE.md`, `ROADMAP.md`, `P1_PRIVATE_API.md` (setup and security restrictions) and one document per stage or destination (`P2`–`P7`).
 
 ```
 Claude/Codex --[MCP + OAuth]--> Life Hub D1 private inbox
