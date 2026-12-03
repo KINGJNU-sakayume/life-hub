@@ -23,7 +23,7 @@ function hasDataUri(value, depth = 0) {
 }
 
 /**
- * `legacyApps`: names the app had before a rename (`potcast` for `music`); a manifest may still carry one.
+ * `legacyApps`: names the app had before a rename; a manifest may still carry one.
  * @returns {{ reason: string|null, generatedAt?: string }} generatedAt is normalized (toISOString).
  */
 export function checkManifest(app, m, nowMs, legacyApps = []) {

@@ -6,7 +6,7 @@
  * - /<app path>/*             each destination app's inbox API (src/destinations.js), e.g.
  *                             /palate (food:inbox), /kyeokyeoi, /music, /achievement; plus <path>/v1/sync
  *                             (P6) and <path>/v1/board (P7, scope <id>:board). A renamed app also answers on its
- *                             old path (/potcast → the /music handler), with its old scopes and token role.
+ *                             old path (when a destination has `legacy` aliases), with its old scopes and token role.
  * - /board/*                  Life Board (docs/P7_BOARD.md): /board/v1/tiles (board:read), /board/v1/sync (board:sync)
  * - /authorize                owner password + consent page (ours)
  * - /oauth/token, /oauth/register, /.well-known/oauth-authorization-server   the library's
@@ -81,13 +81,13 @@ export const mcpHandler = {
  */
 const APP_NAMES = Object.freeze(Object.fromEntries(DESTINATIONS.map((d) => [d.id, d.app])));
 function destinationHandler(d) {
-  // A renamed app keeps its old token role and scope spellings (`potcast`, `potcast:board` for `music`).
+  // A renamed app keeps its old token role and scope spellings (`legacy.ids`).
   const roles = [d.role, ...(d.legacy?.ids ?? [])];
   const accepted = (scope) => scopeAliases(d, scope);
   return {
     async fetch(request, env, ctx) {
       const path = new URL(request.url).pathname;
-      // The same handler serves the app's current path and its old alias (/potcast/v1/... for /music/v1/...).
+      // The same handler serves the app's current path and its old alias paths.
       const base = destinationPaths(d).find((p) => path === p || path.startsWith(p + '/')) ?? d.path;
       const prefix = base + '/v1';
       const syncPrefix = prefix + '/sync';

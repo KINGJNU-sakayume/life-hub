@@ -14,8 +14,6 @@
 import { isObject, hasOnly, validDate, validTimestamp, requiredText, optionalText, validateHubEnvelope } from '../core/candidates.js';
 
 const SOURCES = new Set(['chatgpt', 'claude', 'codex', 'manual', 'spotify']);
-/** `potcast` is this destination's legacy id (src/destinations.js `legacy.ids`): rows and clients from before the rename. */
-const DESTINATION_IDS = new Set(['music', 'potcast']);
 const SPOTIFY_ID = /^[A-Za-z0-9]{22}$/;
 export const MAX_TRACKS = 80;
 
@@ -69,7 +67,7 @@ export function validateMusicCandidate(candidate) {
 
 export function toMusicCandidate(untrusted) {
   const hub = validateHubEnvelope(untrusted);
-  if (!DESTINATION_IDS.has(hub.destination)) throw new Error('Wrong destination');
+  if (hub.destination !== 'music') throw new Error('Wrong destination');
   return validateMusicCandidate({
     schema_version: 1, source: hub.source, source_ref: hub.source_ref, idempotency_key: hub.idempotency_key,
     created_at: hub.created_at, candidate_type: hub.candidate_type, payload: hub.payload,

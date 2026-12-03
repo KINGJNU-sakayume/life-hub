@@ -57,7 +57,7 @@ async function sha256Hex(bytes) {
 const metaView = (row) => ({ generated_at: row.generated_at, received_at: row.received_at, sha256: row.sha256, size_bytes: row.size_bytes });
 
 /**
- * `legacyApps`: the app's names before a rename (`potcast` for `music`). A manifest may still name itself so, and a
+ * `legacyApps`: the app's names before a rename. A manifest may still name itself so, and a
  * row stored under one is read until the app uploads again; an upload or delete removes it, so the board never
  * shows the same app twice.
  * @param {{ db: any, ownerId: string, now: () => number, app: string, path: string, legacyApps?: string[] }} context
@@ -96,7 +96,7 @@ export async function handleManifestRequest(request, context) {
   }
 }
 
-/** Pending counts of rows still stored under a legacy destination id (`potcast`) are added to the current one. */
+/** Pending counts of rows still stored under a legacy destination id are added to the current one. */
 function mergeLegacyCounts(counts) {
   const merged = new Map();
   for (const c of counts) {

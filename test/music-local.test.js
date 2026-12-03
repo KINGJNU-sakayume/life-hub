@@ -1,7 +1,7 @@
 /**
  * music run on the owner's computer (`npm run dev` at http://127.0.0.1:5173) connects without a public CIMD document:
  * it registers itself by DCR for its loopback callback and gets music's own profile, only when that callback is
- * configured as HUB_MUSIC_LOCAL_REDIRECT_URI (or, until the rename is finished, the old HUB_POTCAST_LOCAL_REDIRECT_URI).
+ * configured as HUB_MUSIC_LOCAL_REDIRECT_URI.
  * Synthetic data only.
  */
 import test from 'node:test';
@@ -100,12 +100,11 @@ test('the local client cannot ask for another profile, and only exact loopback c
   } finally { env.DB.close(); }
 });
 
-test('without a local redirect variable the local copy gets nothing, and music stays off (also on the old path)', async () => {
+test('without a local redirect variable the local copy gets nothing, and music stays off', async () => {
   const env = makeEnv({ HUB_MUSIC_LOCAL_REDIRECT_URI: undefined });
   try {
     assert.equal((await register(env, [LOCAL])).status, 400);
     assert.equal((await call(env, '/music/v1/candidates')).status, 503);
-    assert.equal((await call(env, '/potcast/v1/candidates')).status, 503);
   } finally { env.DB.close(); }
 });
 
@@ -118,26 +117,9 @@ test('the deployed music keeps working beside the local one', async () => {
   } finally { env.DB.close(); }
 });
 
-/* ---------- Rename: the old potcast names keep working (aliases, removable later) ---------- */
-
-test('legacy: only the old HUB_POTCAST_LOCAL_REDIRECT_URI set, the local app still registers and connects', async () => {
+test('the old HUB_POTCAST_LOCAL_REDIRECT_URI is not read any more', async () => {
   const env = makeEnv({ HUB_MUSIC_LOCAL_REDIRECT_URI: undefined, HUB_POTCAST_LOCAL_REDIRECT_URI: LOCAL });
   try {
-    const registered = await register(env, [LOCAL]);
-    assert.equal(registered.status, 201, await registered.clone().text());
-    const { client_id: clientId } = await registered.json();
-    // A new client asks for /music and gets music:*.
-    const fresh = await connect(env, clientId);
-    assert.equal(fresh.token.scope, 'music:inbox music:board');
-    // A client from before the rename asks for /potcast and gets the scopes it knows.
-    const old = await connect(env, clientId, { scope: 'potcast:inbox potcast:board', resource: ORIGIN + '/potcast' });
-    assert.equal(old.status, 200, old.html);
-    assert.equal(old.token.scope, 'potcast:inbox potcast:board');
-    for (const t of [fresh.token.access_token, old.token.access_token]) {
-      for (const path of ['/music/v1/candidates', '/potcast/v1/candidates']) {
-        const r = await call(env, path, { headers: { Authorization: 'Bearer ' + t } });
-        assert.equal(r.status, 200, path + ' ' + (await r.clone().text()));
-      }
-    }
+    assert.equal((await register(env, [LOCAL])).status, 400);
   } finally { env.DB.close(); }
 });
