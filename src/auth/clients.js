@@ -62,7 +62,7 @@ export const RESOURCE_PATHS = Object.freeze({ MCP: '/mcp', PALATE: '/palate', KY
 
 /**
  * Every scope the authorization server knows: MCP proposals, legacy scopes, destination inboxes and sync, and the
- * old spellings of a renamed app's scopes (`potcast:inbox`, `potcast:board`), which older grants still carry.
+ * old spellings of a renamed app's scopes, which older grants still carry.
  */
 export const ALL_SCOPES = Object.freeze([
   SCOPES.HUB_PROPOSE, SCOPES.HUB_APPROVE,
@@ -87,7 +87,7 @@ const BOARD_NOTE = 'Life Board에 보여줄 이 앱의 최근 흐름(타일 목�
 function destinationProfile(d, redirectUri) {
   const profile = {
     id: d.role, role: d.role, redirectUri, resourcePath: d.path,
-    // A renamed app also answers on its old resource path (`/potcast` for `music`); see profileFor.
+    // A renamed app also answers on its old resource paths (`legacy.paths`); see profileFor.
     ...(d.legacy?.paths?.length ? { legacyResourcePaths: d.legacy.paths, destination: d } : {}),
     scopes: d.boardClient ? [SCOPES.BOARD_READ, d.sync.scope, d.scope, SCOPES.BOARD_PROPOSE] : [d.scope, d.sync?.scope, boardScope(d)].filter(Boolean),
     allowMissingResource: false, title: d.app, grants: d.grants,
@@ -112,7 +112,7 @@ export function clientProfiles(env) {
     grants: '음식·추억·방문·음악 감상·활동·독서·역 방문·애니 진행 기록과 보드 메모 후보를 Life Hub 수신함에 <strong>제안</strong>할 수 있어요. 제안은 각 앱에서 직접 승인하기 전까지 실제 기록이 되지 않아요.',
   }];
   // Every configured callback of an app gets the app's profile: its variable and, for a renamed app, the old
-  // variable too (e.g. HUB_MUSIC_REDIRECT_URI and HUB_POTCAST_REDIRECT_URI), so both addresses keep connecting.
+  // variable too (`legacy.redirectVars`), so both addresses keep connecting.
   for (const d of DESTINATIONS) {
     for (const uri of [...redirectUrisFor(env, d), ...localRedirectUrisFor(env, d)]) profiles.push(destinationProfile(d, uri));
   }
@@ -137,8 +137,8 @@ export function profileFor(env, authRequest) {
   if (!profile) return null;
   const expected = env.HUB_PUBLIC_ORIGIN + profile.resourcePath;
   if (authRequest.resource === undefined ? !profile.allowMissingResource : authRequest.resource !== expected) {
-    // An app from before its rename asks for its old resource (`/potcast`): same profile, bound to that resource,
-    // with the scopes spelled as it knows them (`potcast:*`). New requests for the current resource get `music:*`.
+    // An app from before its rename asks for its old resource: same profile, bound to that resource,
+    // with the scopes spelled as it knows them . New requests for the current resource get the current ones.
     const legacyPath = (profile.legacyResourcePaths ?? []).find((p) => authRequest.resource === env.HUB_PUBLIC_ORIGIN + p);
     if (!legacyPath) return null;
     const d = profile.destination;

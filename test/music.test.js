@@ -163,63 +163,30 @@ test('review_listening shows one pending album as a card (Spotify-collected firs
   assert.equal(needsAppReview('music', 'album_listening', { artist: 'x', album: 'y', origin: 'conversation', whole_album: true, spotify_album_id: 'A'.repeat(22) }), false);
 });
 
-/* ---------- Rename potcast → music (2026-11-19): aliases kept during the rollout, removable later ---------- */
+/* ---------- Rename potcast → music: aliases removed 2026-12-03 ---------- */
 
-test('the music handler accepts the old potcast role and scopes, and nothing broader', async () => {
+test('the music handler takes only the music role and scopes; the old potcast ones are refused', async () => {
   const { inboxHandlers } = await import('../src/server/index.js');
   const db = new TestD1();
   const env = { DB: db, HUB_OWNER_ID: 'demo-owner' };
-  const owner = 'demo-owner';
-  const req = (path, method = 'GET') => new Request('https://hub.example' + path, { method });
-  const ctxWith = (role, scope) => ({ props: { ownerId: owner, role }, auth: { token: 't', audience: 'https://hub.example/music', scope } });
-  const status = async (path, role, scope, method) => (await inboxHandlers.music.fetch(req(path, method), env, ctxWith(role, scope))).status;
+  const req = (path) => new Request('https://hub.example' + path);
+  const ctxWith = (role, scope) => ({ props: { ownerId: 'demo-owner', role }, auth: { token: 't', audience: 'https://hub.example/music', scope } });
+  const status = async (role, scope) => (await inboxHandlers.music.fetch(req('/music/v1/candidates'), env, ctxWith(role, scope))).status;
   try {
-    for (const path of ['/music/v1/candidates', '/potcast/v1/candidates']) {
-      assert.equal(await status(path, 'music', ['music:inbox']), 200, path);
-      assert.equal(await status(path, 'potcast', ['potcast:inbox']), 200, path + ' old grant');
-      assert.equal(await status(path, 'music', ['potcast:inbox']), 200, path + ' old scope, new role');
-      assert.equal(await status(path, 'palate', ['music:inbox']), 403, path + ' another app');
-      assert.equal(await status(path, 'claude', ['hub:propose', 'potcast:inbox']), 403, path + ' an MCP client');
-      assert.equal(await status(path, 'music', ['food:inbox']), 403, path + ' wrong scope');
-    }
-    // Board tiles need the board scope in either spelling; the inbox scope alone is a step-up.
-    for (const path of ['/music/v1/board', '/potcast/v1/board']) {
-      assert.equal(await status(path, 'potcast', ['potcast:inbox']), 403, path);
-      assert.equal(await status(path, 'potcast', ['potcast:inbox', 'potcast:board']), 404, path + ' (no manifest yet)');
-      assert.equal(await status(path, 'music', ['music:inbox', 'music:board']), 404, path + ' (no manifest yet)');
-    }
+    assert.equal(await status('music', ['music:inbox']), 200);
+    assert.equal(await status('potcast', ['potcast:inbox']), 403, 'old grant');
+    assert.equal(await status('music', ['potcast:inbox']), 403, 'old scope');
+    assert.equal(await status('potcast', ['music:inbox']), 403, 'old role');
+    assert.equal(inboxHandlers.potcast, undefined);
     const { ALL_SCOPES } = await import('../src/auth/clients.js');
-    for (const s of ['music:inbox', 'music:board', 'potcast:inbox', 'potcast:board']) assert.ok(ALL_SCOPES.includes(s), s);
+    assert.ok(ALL_SCOPES.includes('music:inbox') && ALL_SCOPES.includes('music:board'));
+    assert.ok(!ALL_SCOPES.some((s) => s.startsWith('potcast:')));
   } finally { db.close(); }
 });
 
-test('rows stored as potcast (before migration 0012) are read as music and de-duplicate new proposals', async () => {
-  const { insertCandidate, listDestinationCandidates, findCandidateByKey } = await import('../src/server/store.js');
-  const { candidateMeaning } = await import('../src/core/candidates.js');
-  const db = new TestD1();
-  try {
-    const legacy = hub({ artist: 'Synthetic Artist', album: 'Old Album', origin: 'conversation', whole_album: true }, { destination: 'potcast' });
-    db.prepare(`INSERT INTO inbox (id,owner_id,destination,source,idempotency_key,meaning,envelope_json,status,received_at)
-      VALUES (?,?,?,?,?,?,?,'pending',?)`).bind('11111111-1111-4111-8111-111111111111', 'demo-owner', 'potcast', 'claude',
-      legacy.idempotency_key, candidateMeaning(legacy), JSON.stringify(legacy), '2026-11-02T01:00:00Z').run();
-    const [row] = await listDestinationCandidates(db, 'demo-owner', 'music', 'pending', 10);
-    assert.equal(row.destination, 'music');
-    assert.equal(row.candidate.destination, 'music');
-    assert.ok(toMusicCandidate(row.candidate));
-    assert.ok(await findCandidateByKey(db, 'demo-owner', 'music', 'claude', legacy.idempotency_key));
-    // The same proposal sent again (new or old spelling) is the stored record, not a second one.
-    for (const destination of ['music', 'potcast']) {
-      const again = await insertCandidate(db, 'demo-owner', { ...legacy, destination }, '2026-11-02T02:00:00Z');
-      assert.equal(again.duplicate, true, destination);
-      assert.equal(again.id, '11111111-1111-4111-8111-111111111111');
-    }
-    // A different payload under the same key is still a conflict.
-    await assert.rejects(insertCandidate(db, 'demo-owner', { ...legacy, payload: { ...legacy.payload, album: 'Else' } }, '2026-11-02T02:00:00Z'), /Conflicting/);
-    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM inbox').bind().first()).n, 1);
-    // New proposals are stored as music.
-    await insertCandidate(db, 'demo-owner', hub({ artist: 'x', album: 'New', origin: 'conversation', whole_album: true }, { idempotency_key: 'mcp-' + 'n'.repeat(40) }), '2026-11-02T03:00:00Z');
-    assert.deepEqual((await db.prepare('SELECT destination FROM inbox ORDER BY received_at').bind().all()).results.map((r) => r.destination), ['potcast', 'music']);
-  } finally { db.close(); }
+test('an envelope addressed to potcast is refused; music is the only name', () => {
+  const legacy = hub({ artist: 'x', album: 'y', origin: 'conversation', whole_album: true }, { destination: 'potcast' });
+  assert.throws(() => toMusicCandidate(legacy));
 });
 
 test('album proposal keys keep hashing the old name, so a retry across the rename is the same proposal', async () => {
@@ -236,12 +203,12 @@ test('album proposal keys keep hashing the old name, so a retry across the renam
   } finally { db.close(); }
 });
 
-test('the album card is music now; its old URI still reads the same card', async () => {
+test('the album card is music; the old potcast URI is gone', async () => {
   const { cardFor, CARD_RESOURCES, readCardResource } = await import('../src/mcp/cards/index.js');
   assert.equal(cardFor('music').uri, 'ui://life-hub/card-music.html');
-  assert.equal(cardFor('potcast'), cardFor('music'));
-  assert.ok(!CARD_RESOURCES.some((c) => c.uri.includes('potcast')), 'only the new URI is listed');
-  assert.equal(readCardResource('ui://life-hub/card-potcast.html').text, readCardResource('ui://life-hub/card-music.html').text);
+  assert.equal(cardFor('potcast'), null);
+  assert.ok(!CARD_RESOURCES.some((c) => c.uri.includes('potcast')));
+  assert.equal(readCardResource('ui://life-hub/card-potcast.html'), null);
 });
 
 test('migration 0012 moves potcast rows, meaning, envelopes and board manifests to music without losing history', async () => {
@@ -281,18 +248,21 @@ test('migration 0012 moves potcast rows, meaning, envelopes and board manifests 
   } finally { db.close(); }
 });
 
-test('the Hub inbox tile counts pending rows stored as potcast under music', async () => {
-  const { handleBoardRequest } = await import('../src/board/api.js');
+test('migration 0013 moves potcast rows written after 0012 to music', async () => {
+  const { readdirSync } = await import('node:fs');
   const { candidateMeaning } = await import('../src/core/candidates.js');
-  const db = new TestD1();
+  const dir = new URL('../migrations/', import.meta.url);
+  const db = new DatabaseSync(':memory:');
   try {
-    const legacy = hub({ artist: 'x', album: 'Old', origin: 'conversation', whole_album: true }, { destination: 'potcast', idempotency_key: 'mcp-' + 'o'.repeat(40) });
+    const prior = readdirSync(dir).filter((f) => /^00(0\d|1[012])_.*\.sql$/.test(f)).sort();
+    db.exec('PRAGMA foreign_keys = ON;' + prior.map((f) => readFileSync(new URL(f, dir), 'utf8')).join('\n'));
+    const a = hub({ artist: 'x', album: 'Late', origin: 'conversation', whole_album: true }, { destination: 'potcast', idempotency_key: 'mcp-' + 'l'.repeat(40) });
     db.prepare(`INSERT INTO inbox (id,owner_id,destination,source,idempotency_key,meaning,envelope_json,status,received_at)
-      VALUES ('l','demo-owner','potcast','claude',?,?,?,'pending','2026-11-02T01:00:00Z')`).bind(legacy.idempotency_key, candidateMeaning(legacy), JSON.stringify(legacy)).run();
-    await callTool('propose_album_listening', { artist: 'x', album: 'New', origin: 'conversation', whole_album: true }, { ...ctx(db), source: 'claude' });
-    const res = await handleBoardRequest(new Request('https://hub.example/board/v1/tiles'), { db, ownerId: 'demo-owner', now: () => Date.now(), appNames: { music: 'music' } });
-    const hubTile = (await res.json()).manifests.find((m) => m.app === 'hub').tiles[0];
-    assert.equal(hubTile.data.value, 2);
-    assert.deepEqual(hubTile.detail.rows, [{ title: 'music', value: '2건' }]);
+      VALUES (?,?,?,?,?,?,?,'pending',?)`).run('a', 'demo-owner', 'potcast', 'claude', a.idempotency_key, candidateMeaning(a), JSON.stringify(a), '2026-11-20T00:00:00Z');
+    db.exec(readFileSync(new URL('0013_music_rename_final.sql', dir), 'utf8'));
+    const row = db.prepare("SELECT * FROM inbox WHERE id='a'").get();
+    assert.equal(row.destination, 'music');
+    assert.equal(row.meaning, candidateMeaning({ ...a, destination: 'music' }));
+    assert.equal(JSON.parse(row.envelope_json).destination, 'music');
   } finally { db.close(); }
 });

@@ -50,23 +50,19 @@ document, so it registers itself once by DCR for exactly that loopback callback 
 gets music's own profile and scopes; the consent page asks for the owner password and warns that the grant goes to
 this computer. It works with or without `HUB_MUSIC_REDIRECT_URI`.
 
-## Rename from potcast (2026-11-19)
+## Rename from potcast (2026-11-19, aliases removed 2026-12-03)
 
-The app was called potcast (its repository was later `arcplayer`), and Life Hub named it so everywhere. Since
-2026-11-19 the destination is `music`:
+The app was called potcast (its repository was later `arcplayer`). From 2026-11-19 the destination is `music`; the
+old names were kept as aliases during the rollout and removed on 2026-12-03, once the app connected only as music:
 
-| | Now | Still accepted (alias) |
+| | Now | Removed on 2026-12-03 |
 |---|---|---|
-| Inbox and board API | `/music/v1/...` (e.g. `PUT /music/v1/board`) | `/potcast/v1/...`, same handler |
-| OAuth resource | `<hub origin>/music` | `<hub origin>/potcast`; a token issued for either works on both paths |
-| Scopes | `music:inbox`, `music:board` (what new grants get) | `potcast:inbox`, `potcast:board` (older grants; a client asking for the old resource gets these spellings) |
-| Token role | `music` | `potcast` |
-| Deploy variables | `HUB_MUSIC_REDIRECT_URI`, `HUB_MUSIC_LOCAL_REDIRECT_URI` | `HUB_POTCAST_REDIRECT_URI`, `HUB_POTCAST_LOCAL_REDIRECT_URI`: fallback, and their callbacks keep their own profile |
-| Stored destination / board app | `music` | `potcast` rows are read as `music`; `0012_music_rename.sql` rewrites them |
-| Board manifest `app` | `music` | `potcast` (stored under `music`) |
-| Card resource | `ui://life-hub/card-music.html` | `ui://life-hub/card-potcast.html` (readable, not listed) |
+| Inbox and board API | `/music/v1/...` | `/potcast/v1/...` |
+| OAuth resource, scopes, token role | `<hub origin>/music`, `music:inbox` `music:board`, `music` | `/potcast`, `potcast:*`, `potcast` (such a grant reconnects once) |
+| Deploy variables | `HUB_MUSIC_REDIRECT_URI`, `HUB_MUSIC_LOCAL_REDIRECT_URI` | `HUB_POTCAST_*`: no longer read; a deploy setting only the old name stops with a message |
+| Stored destination / board app | `music` | `potcast` rows: `0012` and `0013` rewrite them |
+| Card resource | `ui://life-hub/card-music.html` | `ui://life-hub/card-potcast.html` |
 
-MCP idempotency keys of album proposals keep hashing the old name, so a proposal retried across the rename is the
-same proposal. The aliases are the `legacy` block of the music entry in `src/destinations.js` (plus the literal
-`potcast` in `src/adapters/music.js`, `src/core/candidates.js` and the card's old URI). Remove them, with a migration
-for any `potcast` row left, once the app connects only as music and no grant still holds a `potcast:*` scope.
+MCP idempotency keys of album proposals keep hashing the old name (`keyName: 'potcast'` on the music entry in
+`src/destinations.js`), so an album proposed before the rename de-duplicates against the same proposal today. It is
+only the hash input; the Hub answers to no `potcast` name.

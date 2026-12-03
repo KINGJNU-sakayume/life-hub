@@ -579,8 +579,9 @@ async function idempotencyKey(destination, candidateType, payload, source) {
   // Food keeps its original formula so earlier proposals still de-duplicate. A daily mission is one per diary
   // day whatever was drawn, so asking again the same day returns the same mission (the app's own rule).
   if (destination === 'diaryroulette') payload = { date: payload.date };
-  // A renamed destination keeps hashing its old name (`legacy.keyName`), so the same proposal keeps its key.
-  const keyName = destinationById(destination)?.legacy?.keyName ?? destination;
+  // A renamed destination keeps hashing its old name (`keyName`), so the same proposal keeps its key.
+  const entry = destinationById(destination);
+  const keyName = entry?.keyName ?? entry?.legacy?.keyName ?? destination;
   const parts = destination === 'food' ? [source, candidateType, canonical(payload)] : [source, keyName, candidateType, canonical(payload)];
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(parts)));
   return 'mcp-' + [...new Uint8Array(digest)].slice(0, 20).map((b) => b.toString(16).padStart(2, '0')).join('');

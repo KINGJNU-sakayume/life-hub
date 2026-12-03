@@ -38,6 +38,4 @@ return {
 `;
 
 export const MUSIC_CARD_URI = 'ui://life-hub/card-music.html';
-/** The card's URI before the rename: tool results and conversations from then still read it (same card). */
-export const LEGACY_MUSIC_CARD_URIS = Object.freeze(['ui://life-hub/card-potcast.html']);
 export const MUSIC_CARD_HTML = cardDocument('Life Hub · music', BODY, CSS);

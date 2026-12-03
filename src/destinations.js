@@ -27,7 +27,8 @@
  * Optional `legacy` keeps a renamed app working under its old names: `ids` (stored destination / board app names
  * and token roles), `paths` (OAuth resources and routes served by the same handler), `redirectVars` and
  * `localRedirectVars` (old deploy variables, read as fallbacks and still given a profile) and `keyName` (the name
- * MCP idempotency keys hash). Old scopes are the old id with the same suffix (`potcast:board` for `music:board`).
+ * MCP idempotency keys hash). Old scopes are the old id with the same suffix. No destination has one now (music's
+ * `potcast` aliases were removed on 2026-12-03); a top-level `keyName` sets only the idempotency hash name.
  */
 import { toFoodCandidate } from './adapters/food.js';
 import { toKyeokyeoiCandidate } from './adapters/kyeokyeoi.js';
@@ -65,14 +66,10 @@ export const DESTINATIONS = Object.freeze([
     localRedirectVar: 'HUB_MUSIC_LOCAL_REDIRECT_URI',
     // Album card (track by track); the app records `approved` albums since its stage-7 release.
     card: { approve: true },
-    // Renamed from `potcast` (2026-11-19). Backward-compatible aliases, removable once the
-    // app runs under `music` everywhere, no grant holds a `potcast:*` scope and no D1 row says `potcast`.
-    legacy: {
-      ids: ['potcast'], paths: ['/potcast'],
-      redirectVars: ['HUB_POTCAST_REDIRECT_URI'], localRedirectVars: ['HUB_POTCAST_LOCAL_REDIRECT_URI'],
-      // MCP idempotency keys of album proposals keep hashing the old id, so a retry across the rename de-duplicates.
-      keyName: 'potcast',
-    },
+    // Renamed from `potcast` (2026-11-19); the old names were served as aliases until 2026-12-03 (migration 0013).
+    // MCP idempotency keys of album proposals still hash the old name, so an album proposed before the rename
+    // de-duplicates against the same proposal today. This is only the hash input, not a name the Hub answers to.
+    keyName: 'potcast',
     grants: 'Life Hub 수신함의 <strong>앨범 감상 후보를 가져오고</strong>, music에서 승인하거나 거절한 결과를 돌려보낼 수 있어요.',
   },
   {
@@ -152,7 +149,7 @@ export const boardScope = (destination) => (destination.boardClient ? null : `${
 export const BOARD_READ_SCOPE = 'board:read';
 
 const BY_ID = new Map(DESTINATIONS.flatMap((d) => [d.id, ...(d.legacy?.ids ?? [])].map((id) => [id, d])));
-/** The destination for an id, or for one of its legacy ids (`potcast` → the music entry). */
+/** The destination for an id, or for one of its legacy ids. */
 export const destinationById = (id) => BY_ID.get(id) ?? null;
 /** The current id for a stored or legacy id; unknown ids are returned unchanged. */
 export const canonicalDestinationId = (id) => BY_ID.get(id)?.id ?? id;
@@ -160,7 +157,7 @@ export const canonicalDestinationId = (id) => BY_ID.get(id)?.id ?? id;
 export const destinationIds = (destination) => [destination.id, ...(destination.legacy?.ids ?? [])];
 /** Every resource path the destination answers on: current first, then legacy aliases. */
 export const destinationPaths = (destination) => [destination.path, ...(destination.legacy?.paths ?? [])];
-/** A scope and its legacy spellings (`music:board` → [`music:board`, `potcast:board`]); other scopes are returned alone. */
+/** A scope and its legacy spellings (`<id>:board` → [`<id>:board`, `<old id>:board`]); other scopes are returned alone. */
 export function scopeAliases(destination, scope) {
   if (!scope) return [];
   const prefix = destination.id + ':';

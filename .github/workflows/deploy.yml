@@ -64,7 +64,8 @@ jobs:
           HUB_KYEOKYEOI_LOCAL_REDIRECT_URI: ${{ vars.HUB_KYEOKYEOI_LOCAL_REDIRECT_URI }}
           HUB_MUSIC_REDIRECT_URI: ${{ vars.HUB_MUSIC_REDIRECT_URI }}
           HUB_MUSIC_LOCAL_REDIRECT_URI: ${{ vars.HUB_MUSIC_LOCAL_REDIRECT_URI }}
-          # Legacy names of the two above (music was called potcast); read as fallbacks. Remove later.
+          # Old names of the two above (music was called potcast). Not read any more: passed only so a deploy that
+          # still sets them without the new names stops with a message instead of dropping music's connection.
           HUB_POTCAST_REDIRECT_URI: ${{ vars.HUB_POTCAST_REDIRECT_URI }}
           HUB_POTCAST_LOCAL_REDIRECT_URI: ${{ vars.HUB_POTCAST_LOCAL_REDIRECT_URI }}
           HUB_ACHIEVEMENT_REDIRECT_URI: ${{ vars.HUB_ACHIEVEMENT_REDIRECT_URI }}

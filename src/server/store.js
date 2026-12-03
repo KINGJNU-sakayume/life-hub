@@ -7,11 +7,11 @@ export class StoreFailure extends Error {
 }
 /**
  * Destination names a query must match: the current id and its legacy ids (rows written before a rename, e.g.
- * `potcast` for `music`, until migration 0012 or later rewrote them).
+ * none today; music's `potcast` rows were rewritten by migrations 0012 and 0013).
  */
 const storedNames = (destination) => { const d = destinationById(destination); return d ? destinationIds(d) : [destination]; };
 const placeholders = (list) => list.map(() => '?').join(',');
-/** A legacy destination id in an envelope becomes the current one (`potcast` → `music`). */
+/** A legacy destination id in an envelope becomes the current one. */
 const withCurrentDestination = (envelope) =>
   envelope && typeof envelope === 'object' && typeof envelope.destination === 'string'
     ? { ...envelope, destination: canonicalDestinationId(envelope.destination) } : envelope;
