@@ -1,6 +1,6 @@
 # P3 — 책장 (letterbookxd)
 
-책장 keeps reading state per volume of a catalogued edition (publisher) of a work. Life Hub adds one candidate type, `reading_record`, proposed by Claude through `propose_reading_record`.
+책장 keeps reading state per volume of a catalogued edition (publisher) of a work. Life Hub adds two candidate types: `reading_record`, proposed through `propose_reading_record` (contract v1 below), and `book_entry`, a new book for the catalogue proposed by Claude through `propose_book_entry` (contract v2, [P3_LETTERBOOKXD_BOOK_ENTRY.md](P3_LETTERBOOKXD_BOOK_ENTRY.md)). Book entries are listed only to a 책장 that asks for them (`GET /letterbookxd/v1/candidates?types=reading_record,book_entry`); without `types` the list holds reading records only, as before.
 
 ## Contract v1
 
@@ -28,7 +28,7 @@ The 책장 card shows the title, author/publisher/volume, the state (읽는 중 
 the note; 「수정」 edits every field with the same rules as the contract (a page only while reading, stars and
 인생책 only when finished). Titles come from the app's catalogue:
 
-- `PUT /letterbookxd/v1/refs/works`: `{id: work id, label: title, group: author}`.
+- `PUT /letterbookxd/v1/refs/works`: `{id: work id, label: title, group: author}` (titles up to 200, authors up to 100 characters; other lists keep 80/40).
 - `PUT /letterbookxd/v1/refs/editions`: `{id: edition id, label: publisher, group: "<work id>/<volume>"}`.
 
 `card_approve` keeps a last check in the app unless the book is clear (`bookMatch`, like the app's
@@ -42,3 +42,5 @@ else stays in its list as 「Claude에서 승인함 · 확인 필요」 for the 
 ## Setup
 
 Repository variable `HUB_LETTERBOOKXD_REDIRECT_URI` = `https://<user>.github.io/letterbookxd/lifehub/`; deploy. No migration, no reconnect.
+
+Registering a new book in 책장 from Claude (`book_entry`, `propose_book_entry`): see [P3_LETTERBOOKXD_BOOK_ENTRY.md](P3_LETTERBOOKXD_BOOK_ENTRY.md) (Hub stages H1 and H2 implemented, not deployed: proposals, card, opt-in listing, and the catalogue-additions document `/letterbookxd/v1/sync/catalog`).

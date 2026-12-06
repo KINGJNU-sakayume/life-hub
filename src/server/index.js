@@ -24,7 +24,7 @@ import { handleRequest } from './worker.js';
 import { handleAuthorize } from '../auth/owner-login.js';
 import { isAllowedMcpCallback, isAllowedRegistrationCallback, isConfiguredLocalCallback, SCOPES, RESOURCE_PATHS, ALL_SCOPES } from '../auth/clients.js';
 import {
-  DESTINATIONS, redirectUriFor, localRedirectUriFor, appUrlFor, boardScope, destinationPaths, scopeAliases,
+  DESTINATIONS, redirectUriFor, localRedirectUriFor, appUrlFor, boardScope, destinationPaths, scopeAliases, syncDocs,
 } from '../destinations.js';
 import { handleManifestRequest, handleBoardRequest } from '../board/api.js';
 import { handleBoardProposal } from '../board/proposals.js';
@@ -109,6 +109,14 @@ function destinationHandler(d) {
         // Board tiles (docs/P7_BOARD.md section 5): a grant from before P7 lacks the scope → step-up, the app reconnects.
         return guard(env, ctx, roles, accepted(boardScope(d))) ?? handleManifestRequest(request, {
           db: env.DB, ownerId: env.HUB_OWNER_ID, now: () => Date.now(), app: d.id, path: boardPath, legacyApps: d.legacy?.ids ?? [],
+        });
+      }
+      // A named document (`sync.docs`) has its own versions under <path>/v1/sync/<name>, with the same scope.
+      const doc = syncDocs(d).find((x) => path === syncPrefix + '/' + x.name || path.startsWith(syncPrefix + '/' + x.name + '/'));
+      if (doc) {
+        return guard(env, ctx, roles, accepted(d.sync.scope)) ?? handleSyncRequest(request, {
+          db: env.DB, ownerId: env.HUB_OWNER_ID, now: () => Date.now(), destination: doc.key, prefix: syncPrefix + '/' + doc.name,
+          limits: { maxBytes: doc.maxBytes, keep: doc.keep },
         });
       }
       if (d.sync && (path === syncPrefix || path.startsWith(syncPrefix + '/'))) {

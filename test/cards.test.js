@@ -188,6 +188,32 @@ test('no approval without the right connection, scope and ticket', async () => {
   } finally { db.close(); }
 });
 
+test('a 책장 book entry is approved, edited or rejected only by the owner in the card, never by the model', async () => {
+  const db = new TestD1();
+  try {
+    const BOOK = { work: { title: '가상의 책', author: '가상 작가' }, editions: [{ publisher: '가상출판' }] };
+    const result = await call(db, 'propose_book_entry', BOOK);
+    const id = result.structuredContent.candidate_id;
+    const ticket = result._meta['life-hub/card'].ticket;
+    assert.doesNotMatch(JSON.stringify(result.content) + JSON.stringify(result.structuredContent), new RegExp(ticket));
+    // The model's view: no card tools without hub:approve, and Codex/ChatGPT cannot even propose a book.
+    const modelTools = (await rpc(db, 'tools/list', {}, { scopes: ['hub:propose'] })).result.tools.map((t) => t.name);
+    assert.ok(modelTools.includes('propose_book_entry') && !modelTools.some((n) => n.startsWith('card_')));
+    for (const source of ['codex', 'chatgpt'])
+      assert.ok(!(await rpc(db, 'tools/list', {}, { source, scopes: APPROVE })).result.tools.some((t) => t.name === 'propose_book_entry'));
+    for (const [name, args] of [['card_approve', { revision: 0 }], ['card_edit', { revision: 0, payload: BOOK }], ['card_reject', {}]]) {
+      for (const [extra, options] of [[{}, {}], [{ ticket }, { scopes: ['hub:propose'] }], [{ ticket }, { source: 'codex' }], [{ ticket: 'A'.repeat(43) }, {}]]) {
+        const response = await rpc(db, 'tools/call', { name, arguments: { candidate_id: id, ...args, ...extra } }, options);
+        assert.ok(response.error || response.result.isError, name + JSON.stringify(options));
+        assert.equal(await statusOf(db, id), 'pending');
+      }
+    }
+    const ok = await call(db, 'card_approve', { candidate_id: id, ticket, revision: 0 });
+    assert.equal(ok.structuredContent.card.status, 'approved');
+    assert.match(ok.content[0].text, /not saved yet/);
+  } finally { db.close(); }
+});
+
 /** A D1 stand-in where every statement takes a little time, so overlapping requests really interleave. */
 class SlowD1 extends TestD1 {
   #n = 0;
