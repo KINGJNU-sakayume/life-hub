@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { TestD1, TestKV } from '../scripts/node-test/d1.mjs';
 import { handleSyncRequest } from '../src/sync/api.js';
 import { checkSyncDocument, syncCheckedDestinations } from '../src/sync/checks.js';
-import { DESTINATIONS } from '../src/destinations.js';
+import { DESTINATIONS, syncDocs, RESERVED_SYNC_DOC_NAMES } from '../src/destinations.js';
 import { validateHubEnvelope } from '../src/core/candidates.js';
 import { toDestinationCandidate } from '../src/adapters/index.js';
 
@@ -17,6 +17,7 @@ globalThis.Cloudflare = { compatibilityFlags: { global_fetch_strictly_public: tr
 const APPS = {
   animan: { page: 'https://owner.github.io/animan/lifehub/', name: 'AniMan' },
   elosorter: { page: 'https://owner.github.io/elosorter/lifehub/', name: 'ELO Sorter' },
+  letterbookxd: { page: 'https://owner.github.io/letterbookxd/lifehub/', name: '책장' },
 };
 const clientIdOf = (app) => APPS[app].page.replace(/lifehub\/$/, 'lifehub-client.json');
 const CLIENT_DOCS = Object.fromEntries(Object.keys(APPS).map((app) => [clientIdOf(app), {
@@ -304,7 +305,24 @@ test('registry: every app has an inbox or sync, every sync app has a shape check
     }
   }
   assert.deepEqual(DESTINATIONS.filter((d) => !d.scope).map((d) => d.id), ['elosorter']);
-  assert.deepEqual(syncCheckedDestinations().sort(), DESTINATIONS.filter((d) => d.sync).map((d) => d.id).sort());
+  // Named documents: a plain name that is not a path of the main document, a stored key that fits the column, a check.
+  for (const d of DESTINATIONS) for (const doc of syncDocs(d)) {
+    assert.match(doc.name, /^[a-z][a-z0-9_]{0,19}$/, doc.name);
+    assert.ok(!RESERVED_SYNC_DOC_NAMES.includes(doc.name), doc.name);
+    assert.ok(doc.key.length <= 40 && doc.key === d.id + ':' + doc.name, doc.key);
+    assert.ok(syncCheckedDestinations().includes(doc.key), `${doc.key} needs a check in src/sync/checks.js`);
+  }
+  assert.deepEqual(syncDocs(DESTINATIONS.find((d) => d.id === 'letterbookxd')).map((x) => x.name), ['catalog']);
+  assert.deepEqual(syncCheckedDestinations().sort(),
+    DESTINATIONS.filter((d) => d.sync).flatMap((d) => [d.id, ...syncDocs(d).map((x) => x.key)]).sort());
+  // 책장's two documents cannot take each other's place.
+  const logs = { app: 'letterbookxd', version: 2, logs: [], tombstones: [] };
+  const catalog = { app: 'letterbookxd', doc: 'catalog', version: 1, works: [] };
+  assert.equal(checkSyncDocument('letterbookxd:catalog', catalog), true);
+  assert.equal(checkSyncDocument('letterbookxd:catalog', logs), false);
+  assert.equal(checkSyncDocument('letterbookxd', catalog), false);
+  for (const bad of [{ ...catalog, doc: 'logs' }, { ...catalog, version: 2 }, { ...catalog, app: 'animan' }, { ...catalog, logs: [] }, { app: 'letterbookxd', version: 1 }])
+    assert.equal(checkSyncDocument('letterbookxd:catalog', bad), false, JSON.stringify(bad));
   assert.equal(checkSyncDocument('food', { version: 2, tracks: [] }), false, 'a destination without a check fails closed');
   assert.equal(checkSyncDocument('elosorter', { version: 2, tracks: [] }), true);
   assert.equal(checkSyncDocument('elosorter', { version: 1, tracks: [] }), false);
@@ -437,6 +455,63 @@ test('a token reaches only its own app, and rotating the owner id invalidates it
     const rotated = await call({ ...env, HUB_OWNER_ID: 'rotated-owner' }, '/animan/v1/sync', { headers: { Authorization: 'Bearer ' + t } });
     assert.equal(rotated.status, 403);
     assert.equal((await call(env, '/animan/v1/sync')).status, 401, 'no token, no access');
+  } finally { env.DB.close(); }
+});
+
+test('책장 keeps its catalogue additions in a second document, separate from the reading logs', async () => {
+  const env = makeEnv();
+  try {
+    const { token } = await connect(env, 'letterbookxd', { scope: 'letterbookxd:inbox letterbookxd:sync' });
+    assert.ok(scopesOf(token).includes('letterbookxd:sync'), 'no new scope: the sync scope covers both documents');
+    const t = token.access_token;
+    const logs = { app: 'letterbookxd', version: 2, exportedAt: '2026-12-06T00:00:00.000Z', logs: [{ id: 'log-1' }], tombstones: [] };
+    const catalog = { app: 'letterbookxd', doc: 'catalog', version: 1, works: [{ id: 'w-synthetic-01', title: '가상의 책' }] };
+    const put = (path, doc, headers) => api(env, t, 'PUT', path, { headers, body: doc });
+
+    assert.equal((await api(env, t, 'GET', '/letterbookxd/v1/sync/catalog')).status, 404, 'none yet');
+    assert.equal((await put('/letterbookxd/v1/sync', logs, { 'If-None-Match': '*' })).status, 200);
+    // Each document has its own version counter, starting at 1.
+    const first = await put('/letterbookxd/v1/sync/catalog', catalog, { 'If-None-Match': '*' });
+    assert.equal(first.status, 200);
+    assert.equal((await first.json()).version, 1);
+    assert.equal((await put('/letterbookxd/v1/sync/catalog', catalog, { 'If-Match': '"1"' })).status, 200);
+    assert.equal((await put('/letterbookxd/v1/sync/catalog', catalog, { 'If-Match': '"1"' })).status, 412);
+    assert.equal((await put('/letterbookxd/v1/sync/catalog', catalog)).status, 428);
+    assert.equal((await (await api(env, t, 'GET', '/letterbookxd/v1/sync/meta')).json()).version, 1, 'the reading logs did not move');
+    assert.deepEqual((await (await api(env, t, 'GET', '/letterbookxd/v1/sync')).json()).doc, logs);
+    assert.deepEqual((await (await api(env, t, 'GET', '/letterbookxd/v1/sync/catalog')).json()).doc, catalog);
+    assert.equal((await (await api(env, t, 'GET', '/letterbookxd/v1/sync/catalog/meta')).json()).version, 2);
+    assert.deepEqual((await (await api(env, t, 'GET', '/letterbookxd/v1/sync/catalog/versions')).json()).versions.map((v) => v.version), [2, 1]);
+    assert.deepEqual((await (await api(env, t, 'GET', '/letterbookxd/v1/sync/catalog/versions/1')).json()).doc, catalog);
+    assert.equal((await api(env, t, 'GET', '/letterbookxd/v1/sync/versions/2')).status, 404, 'the logs have one version');
+
+    // Neither document can take the other's place.
+    assert.equal((await put('/letterbookxd/v1/sync/catalog', logs, { 'If-Match': '"2"' })).status, 400);
+    assert.equal((await put('/letterbookxd/v1/sync', catalog, { 'If-Match': '"1"' })).status, 400);
+    // Unknown names stay 404; an app without named documents has none.
+    for (const path of ['/letterbookxd/v1/sync/catalogs', '/letterbookxd/v1/sync/other', '/letterbookxd/v1/sync/catalog/x'])
+      assert.equal((await api(env, t, 'GET', path)).status, 404, path);
+
+    // Deleting one leaves the other.
+    assert.equal((await api(env, t, 'DELETE', '/letterbookxd/v1/sync', { headers: { 'If-Match': '"1"' } })).status, 204);
+    assert.equal((await api(env, t, 'GET', '/letterbookxd/v1/sync/catalog')).status, 200);
+    assert.equal((await put('/letterbookxd/v1/sync', logs, { 'If-None-Match': '*' })).status, 200);
+    assert.equal((await api(env, t, 'DELETE', '/letterbookxd/v1/sync/catalog', { headers: { 'If-Match': '"2"' } })).status, 204);
+    assert.equal((await api(env, t, 'GET', '/letterbookxd/v1/sync/catalog')).status, 404);
+    assert.deepEqual((await (await api(env, t, 'GET', '/letterbookxd/v1/sync')).json()).doc, logs);
+
+    // An inbox-only token is asked to reconnect, and another app's token gets nothing.
+    const narrowed = await (await call(env, '/oauth/token', { method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: PAGES_ORIGIN },
+      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: token.refresh_token,
+        client_id: clientIdOf('letterbookxd'), scope: 'letterbookxd:inbox', resource: ORIGIN + '/letterbookxd' }) })).json();
+    const refused = await api(env, narrowed.access_token, 'GET', '/letterbookxd/v1/sync/catalog');
+    assert.equal(refused.status, 403);
+    assert.match(refused.headers.get('WWW-Authenticate') ?? '', /insufficient_scope/);
+    const animan = (await connect(env, 'animan', { scope: 'animan:inbox animan:sync' })).token.access_token;
+    const foreign = await api(env, animan, 'GET', '/letterbookxd/v1/sync/catalog');
+    assert.ok([401, 403].includes(foreign.status), String(foreign.status));
+    assert.equal((await api(env, animan, 'GET', '/animan/v1/sync/catalog')).status, 404);
   } finally { env.DB.close(); }
 });
 

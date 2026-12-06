@@ -12,7 +12,9 @@
  *
  * Optional `sync` (docs/P6_SYNC.md): the app may keep one JSON document on this Hub, served at
  * `<path>/v1/sync`. `scope` is its own OAuth scope; `maxBytes` (default 1 MiB) and `keep` (default 10 versions)
- * override the limits in src/sync/api.js. An app with an inbox (`scope`) gets the sync scope as a second
+ * override the limits in src/sync/api.js. `docs` names further documents of the same app, each with its own
+ * versions, limits (`{ maxBytes?, keep? }`) and shape check, served at `<path>/v1/sync/<name>` with the same scope
+ * and stored as `<id>:<name>` (syncDocs below; P6_SYNC.md section 12). An app with an inbox (`scope`) gets the sync scope as a second
  * required scope (since 2026-11-04; it was an opt-in checkbox before); a SYNC-ONLY app (no `scope`, `types`
  * or `adapter`, e.g. elosorter) has no inbox, candidates or card, and its sync scope is required. Sync-only
  * ids must never be added to the candidate destinations in src/core/candidates.js.
@@ -92,8 +94,11 @@ export const DESTINATIONS = Object.freeze([
     card: { approve: true },
     // The app's catalogue: works (id, title, author) and editions (id, publisher, "workId/volume").
     refKinds: ['works', 'editions'],
-    // Reading logs sync as one document (the catalogue override stays on the device).
-    sync: { scope: 'letterbookxd:sync' },
+    // Reading logs sync as one document; the catalogue additions (books added through Life Hub or in the app) as a
+    // second one, `catalog` (docs/P3_LETTERBOOKXD_BOOK_ENTRY.md section 5). The catalogue override stays on the device.
+    sync: { scope: 'letterbookxd:sync', docs: { catalog: {} } },
+    // Work titles and authors as long as a book entry's (200/100) so a long title never fails the whole upload.
+    refLimits: { works: { label: 200, group: 100 } },
     grants: 'Life Hub 수신함의 <strong>독서 기록·책 등록 후보를 가져오고</strong>, 책 목록(제목·지은이·판본)을 공유하고, 책장에서 승인하거나 거절한 결과를 돌려보낼 수 있어요.',
   },
   {
@@ -145,6 +150,13 @@ export const DESTINATIONS = Object.freeze([
     grants: '각 앱이 올린 <strong>보드 타일 목록</strong>과 승인을 기다리는 제안 <strong>개수</strong>를 읽고, 보드 <strong>배치</strong>를 보관하고, Claude 대화 카드에서 <strong>승인한 메모</strong>를 가져오고, 룰렛으로 뽑은 역을 역 도장깨기에 <strong>제안</strong>할 수 있어요. 제안은 역 도장깨기에서 승인하기 전까지 기록이 되지 않고, 보드는 앱의 기록을 바꾸지 못해요.',
   },
 ]);
+
+/** Names a named sync document may not take: they are paths of the app's main document. */
+export const RESERVED_SYNC_DOC_NAMES = Object.freeze(['meta', 'versions']);
+/** An app's named sync documents: `{ name, key, maxBytes, keep }`, `key` being the stored destination value. */
+export const syncDocs = (destination) => Object.entries(destination.sync?.docs ?? {}).map(([name, limits]) => ({
+  name, key: destination.id + ':' + name, maxBytes: limits.maxBytes, keep: limits.keep,
+}));
 
 /** The OAuth scope with which an app uploads its board manifest (docs/P7_BOARD.md section 5). */
 export const boardScope = (destination) => (destination.boardClient ? null : `${destination.id}:board`);

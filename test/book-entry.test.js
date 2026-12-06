@@ -348,3 +348,21 @@ test('a 책장 that does not ask for book entries never receives one; one that a
     assert.equal((await inbox(db, 'POST', '/receipts', { key: 'claude:' + 'mcp-' + 'd'.repeat(40), entity_type: 'memo', entity_id: 'x' })).status, 400);
   } finally { db.close(); }
 });
+
+/* ---------- Stage H2: refs as long as a book entry ---------- */
+
+test('책장 work titles and authors may be as long as a book entry; other lists keep their limits', async () => {
+  const db = new TestD1();
+  try {
+    const put = (kind, items, revision = 1) => inbox(db, 'PUT', '/refs/' + kind, { revision, items });
+    assert.equal((await put('works', [{ id: 'w1', label: 'ㄱ'.repeat(200), group: 'ㄴ'.repeat(100) }])).status, 200);
+    assert.equal((await put('works', [{ id: 'w1', label: 'ㄱ'.repeat(201) }], 2)).status, 400);
+    assert.equal((await put('works', [{ id: 'w1', label: '가상의 책', group: 'ㄴ'.repeat(101) }], 3)).status, 400);
+    assert.equal((await put('editions', [{ id: 'e1', label: 'ㅁ'.repeat(81), group: 'w1/1' }])).status, 400, 'editions keep 80');
+    assert.equal((await put('editions', [{ id: 'e1', label: 'ㅁ'.repeat(80), group: 'w1/1' }])).status, 200);
+    const other = await handleInboxRequest(new Request('https://hub.example/kyeokyeoi/v1/refs/regions', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: 1, items: [{ id: 'r1', label: 'ㄱ'.repeat(81) }] }),
+    }), { db, ownerId: 'demo-owner', now: () => NOW, destination: 'kyeokyeoi', prefix: '/kyeokyeoi/v1' });
+    assert.equal(other.status, 400, 'other destinations keep 80');
+  } finally { db.close(); }
+});

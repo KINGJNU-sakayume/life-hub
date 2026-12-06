@@ -159,8 +159,9 @@ Progress becomes **v2**, an item map instead of an array, so un-marking can trav
 
 ### letterbookxd
 
-Only **logs** sync. The catalogue override stays device-local (it has its own `baseHash` flow and is published by
-committing `catalog.json`).
+Only **logs** sync in this document. The catalogue override stays device-local (it has its own `baseHash` flow and is
+published by committing `catalog.json`). Catalogue **additions** (books added through Life Hub or in the app) sync as a
+second, named document, `catalog` (section 12).
 
 ```json
 { "app": "letterbookxd", "version": 2, "exportedAt": "…",
@@ -374,3 +375,20 @@ to receive the sync scope.
    passphrase equal to lost data and would block the Hub's shape checks. Revisit only if the threat model changes.
 6. ~~Grant lifetime.~~ Decided 2026-11-04: no practical expiry (see "Exact values"). Ending access stays possible
    at any time: 「연결 해제」 in an app revokes its grant, and rotating `HUB_OWNER_ID` invalidates every token.
+
+## 12. Named documents (2026-12-06)
+
+An app may keep more than one document. The registry's `sync.docs` names the extra ones
+(`sync: { scope, docs: { <name>: { maxBytes?, keep? } } }`, `syncDocs()` in `src/destinations.js`). Each named document:
+
+- is served at `<path>/v1/sync/<name>`, with `/meta`, `/versions` and `/versions/<n>` under it, by the same handler
+  (`src/sync/api.js`) and the same rules as the main document (sections 5 and 7);
+- is stored in `sync_docs` with `destination = '<id>:<name>'`, so it has its own version counter, kept versions and
+  `DELETE`, and never touches the main document (no migration: the column only limits the length to 40);
+- needs the app's sync scope (no new scope, no reconnect);
+- has its own shape check in `src/sync/checks.js`, keyed by `<id>:<name>`.
+
+Names match `^[a-z][a-z0-9_]{0,19}$` and may not be `meta` or `versions` (the main document's paths); the registry test
+checks both. The only named document today is 책장's `catalog` (catalogue additions,
+[P3_LETTERBOOKXD_BOOK_ENTRY.md](P3_LETTERBOOKXD_BOOK_ENTRY.md) section 5): `{ app: 'letterbookxd', doc: 'catalog',
+version: 1, … }` without `logs`, 1 MiB, 10 versions. Its inside is defined by 책장.

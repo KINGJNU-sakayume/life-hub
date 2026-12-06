@@ -1,8 +1,11 @@
 # P3 — 책장 책 등록 (`book_entry`) 설계
 
-> **상태: 설계 확정 (2026-12-06). H1(계약·목록 보호·도구·카드) 구현됨, 배포 전.** 소유자가 11절의 결정 11개를 모두
-> 추천안대로 확정했습니다. H1은 `src/adapters/letterbookxd.js`, `src/inbox/api.js`, `src/mcp/tools.js`,
-> `src/mcp/cards/letterbookxd.js`와 `test/book-entry.test.js`에 있습니다. H2(추가분 동기화 통로)는 아직 없습니다(10절).
+> **상태: 설계 확정 (2026-12-06). Hub 단계 H1(계약·목록 보호·도구·카드)과 H2(추가분 동기화 통로, refs 길이 상한) 구현됨,
+> 배포 전.** 소유자가 11절의 결정 11개를 모두 추천안대로 확정했습니다. H1은 `src/adapters/letterbookxd.js`,
+> `src/inbox/api.js`, `src/mcp/tools.js`, `src/mcp/cards/letterbookxd.js`와 `test/book-entry.test.js`에, H2는
+> `src/destinations.js`(`sync.docs`, `refLimits`), `src/server/index.js`, `src/sync/checks.js`, `src/inbox/api.js`와
+> `test/sync.test.js`에 있습니다([P6_SYNC.md](P6_SYNC.md) 12절). refs **개수** 상한(Q11)은 ②의 측정 뒤에 정하므로 아직
+> 기본값(500개/32KB)입니다. 남은 일은 책장 쪽 L1·L2입니다(10절).
 > 구현하며 바뀐 점: 승인 전 안내문은 카드 본문에 늘 보이고, `preApprove`(앱 확인 승인)는 중복 의심일 때만 뜹니다(4.4). 책장(letterbookxd) 쪽 내부 규칙(카탈로그 추가분 층, 병합, 국립중앙도서관 조회)은 letterbookxd
 > 저장소의 설계(이하 **②**)가 정하고, 이 문서는 Life Hub가 맡는 부분(계약, 멱등성, MCP 도구, 카드, 저장·동기화 통로,
 > refs)만 정합니다. 두 문서가 어긋나면 이 문서를 기준으로 맞춥니다.

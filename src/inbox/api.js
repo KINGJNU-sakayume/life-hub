@@ -10,8 +10,9 @@
  *        types the registry marks `listOnRequest` are listed only when `types` names them (an older app never gets them)
  *   POST <prefix>/receipts    { key, entity_type, entity_id }   the app saved it (pending or approved before)
  *   POST <prefix>/rejections  { key }                          owner rejected it in the app
- *   PUT  <prefix>/refs/<kind> { revision, items: [{id,label,group?}] }   reference list for card pickers (≤ 500 items / 32 KB
- *                                                                   unless the destination's `refLimits` raise it)
+ *   PUT  <prefix>/refs/<kind> { revision, items: [{id,label,group?}] }   reference list for card pickers (≤ 500 items / 32 KB,
+ *                                                                   labels ≤ 80 and groups ≤ 40 characters, unless the
+ *                                                                   destination's `refLimits` raise them)
  * `key` is `<source>:<idempotency_key>`. `open` = pending + approved. An `approved` candidate was approved by
  * the owner in a Claude card: save `final_candidate` (the owner's edit, or `candidate` when absent) without
  * asking again unless `needs_app_review` is true or the app's auto-apply setting is off, then send a receipt.
@@ -89,20 +90,24 @@ function listedTypes(destination, param) {
   return types;
 }
 
-/** Default limits of a reference list; a destination may raise them per kind (`refLimits`, e.g. sub's stations). */
-const REF_LIMITS = Object.freeze({ items: 500, bytes: 32768 });
+/**
+ * Default limits of a reference list: items, body characters, and characters per label and group. A destination may
+ * raise them per kind (`refLimits`, e.g. sub's stations, 책장's work titles).
+ */
+const REF_LIMITS = Object.freeze({ items: 500, bytes: 32768, label: 80, group: 40 });
 const refLimits = (destination, kind) => ({ ...REF_LIMITS, ...(destinationById(destination)?.refLimits?.[kind] ?? {}) });
 
 /** A small reference list from the app (ids and labels only). */
-function refItems(body, maxItems = REF_LIMITS.items) {
+function refItems(body, limits = REF_LIMITS) {
+  const maxItems = limits.items;
   if (!Number.isInteger(body.revision) || body.revision < 1 || body.revision > Number.MAX_SAFE_INTEGER) throw new InputError('Invalid revision');
   if (!Array.isArray(body.items) || body.items.length > maxItems) throw new InputError('Invalid items');
   const seen = new Set();
   return body.items.map((item) => {
     if (!item || typeof item !== 'object' || Array.isArray(item) || Object.keys(item).some((k) => !['id', 'label', 'group'].includes(k)) ||
         typeof item.id !== 'string' || !REF_ID.test(item.id) || seen.has(item.id) ||
-        typeof item.label !== 'string' || !item.label.trim() || item.label.length > 80 ||
-        (item.group !== undefined && (typeof item.group !== 'string' || !item.group.trim() || item.group.length > 40)))
+        typeof item.label !== 'string' || !item.label.trim() || item.label.length > limits.label ||
+        (item.group !== undefined && (typeof item.group !== 'string' || !item.group.trim() || item.group.length > limits.group)))
       throw new InputError('Invalid items');
     seen.add(item.id);
     return item.group === undefined ? { id: item.id, label: item.label.trim() } : { id: item.id, label: item.label.trim(), group: item.group.trim() };
@@ -142,7 +147,7 @@ export async function handleInboxRequest(request, context) {
       if (!(destinationById(destination)?.refKinds ?? []).includes(refs[1])) return json(404, { error: 'Not found' });
       const limits = refLimits(destination, refs[1]);
       const body = await readJson(request, ['revision', 'items'], limits.bytes);
-      const stored = await putDestinationRefs(context.db, context.ownerId, destination, refs[1], body.revision, refItems(body, limits.items), at);
+      const stored = await putDestinationRefs(context.db, context.ownerId, destination, refs[1], body.revision, refItems(body, limits), at);
       return json(200, stored);
     }
     return json(404, { error: 'Not found' });
