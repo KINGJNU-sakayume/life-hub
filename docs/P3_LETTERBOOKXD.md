@@ -42,3 +42,5 @@ else stays in its list as 「Claude에서 승인함 · 확인 필요」 for the 
 ## Setup
 
 Repository variable `HUB_LETTERBOOKXD_REDIRECT_URI` = `https://<user>.github.io/letterbookxd/lifehub/`; deploy. No migration, no reconnect.
+
+Registering a new book in 책장 from Claude (`book_entry`, `propose_book_entry`): see [P3_LETTERBOOKXD_BOOK_ENTRY.md](P3_LETTERBOOKXD_BOOK_ENTRY.md) (design only, not implemented).
