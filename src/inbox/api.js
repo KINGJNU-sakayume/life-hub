@@ -6,7 +6,8 @@
  *   (and every other entry of src/destinations.js the same way)
  *
  * After the owner signs in, the app may:
- *   GET  <prefix>/candidates?status=pending|approved|open|all&limit=N   read its candidates (its own v1 shape)
+ *   GET  <prefix>/candidates?status=pending|approved|open|all&limit=N[&types=a,b]   read its candidates (its own v1 shape);
+ *        types the registry marks `listOnRequest` are listed only when `types` names them (an older app never gets them)
  *   POST <prefix>/receipts    { key, entity_type, entity_id }   the app saved it (pending or approved before)
  *   POST <prefix>/rejections  { key }                          owner rejected it in the app
  *   PUT  <prefix>/refs/<kind> { revision, items: [{id,label,group?}] }   reference list for card pickers (≤ 500 items / 32 KB
@@ -72,6 +73,22 @@ function view(record) {
   };
 }
 
+/**
+ * The candidate types to list, or undefined for all. `types` (comma-separated, each one of the destination's types,
+ * no repeats) asks for exactly those; without it, every type except the destination's `listOnRequest` ones.
+ */
+function listedTypes(destination, param) {
+  const d = destinationById(destination);
+  if (param === null) {
+    const hidden = d?.listOnRequest ?? [];
+    return hidden.length ? entityTypes(destination).filter((t) => !hidden.includes(t)) : undefined;
+  }
+  const types = param.split(',');
+  if (param.length > 200 || types.some((t) => !entityTypes(destination).includes(t)) || new Set(types).size !== types.length)
+    throw new InputError('Invalid types');
+  return types;
+}
+
 /** Default limits of a reference list; a destination may raise them per kind (`refLimits`, e.g. sub's stations). */
 const REF_LIMITS = Object.freeze({ items: 500, bytes: 32768 });
 const refLimits = (destination, kind) => ({ ...REF_LIMITS, ...(destinationById(destination)?.refLimits?.[kind] ?? {}) });
@@ -103,7 +120,7 @@ export async function handleInboxRequest(request, context) {
       if (!Object.hasOwn(STATUS_FILTERS, status)) throw new InputError('Invalid status');
       const limitText = url.searchParams.get('limit') ?? '50';
       if (!/^[1-9][0-9]{0,2}$/.test(limitText) || Number(limitText) > 100) throw new InputError('Invalid limit');
-      const records = await listDestinationCandidates(context.db, context.ownerId, destination, STATUS_FILTERS[status], Number(limitText));
+      const records = await listDestinationCandidates(context.db, context.ownerId, destination, STATUS_FILTERS[status], Number(limitText), listedTypes(destination, url.searchParams.get('types')));
       return json(200, { candidates: records.map(view) });
     }
     if (url.pathname === prefix + '/receipts' && request.method === 'POST') {

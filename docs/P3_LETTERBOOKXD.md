@@ -1,6 +1,6 @@
 # P3 — 책장 (letterbookxd)
 
-책장 keeps reading state per volume of a catalogued edition (publisher) of a work. Life Hub adds one candidate type, `reading_record`, proposed by Claude through `propose_reading_record`.
+책장 keeps reading state per volume of a catalogued edition (publisher) of a work. Life Hub adds two candidate types: `reading_record`, proposed through `propose_reading_record` (contract v1 below), and `book_entry`, a new book for the catalogue proposed by Claude through `propose_book_entry` (contract v2, [P3_LETTERBOOKXD_BOOK_ENTRY.md](P3_LETTERBOOKXD_BOOK_ENTRY.md)). Book entries are listed only to a 책장 that asks for them (`GET /letterbookxd/v1/candidates?types=reading_record,book_entry`); without `types` the list holds reading records only, as before.
 
 ## Contract v1
 
@@ -43,4 +43,4 @@ else stays in its list as 「Claude에서 승인함 · 확인 필요」 for the 
 
 Repository variable `HUB_LETTERBOOKXD_REDIRECT_URI` = `https://<user>.github.io/letterbookxd/lifehub/`; deploy. No migration, no reconnect.
 
-Registering a new book in 책장 from Claude (`book_entry`, `propose_book_entry`): see [P3_LETTERBOOKXD_BOOK_ENTRY.md](P3_LETTERBOOKXD_BOOK_ENTRY.md) (design only, not implemented).
+Registering a new book in 책장 from Claude (`book_entry`, `propose_book_entry`): see [P3_LETTERBOOKXD_BOOK_ENTRY.md](P3_LETTERBOOKXD_BOOK_ENTRY.md) (Hub stage H1 implemented, not deployed; the catalogue-additions sync, H2, is not built yet).

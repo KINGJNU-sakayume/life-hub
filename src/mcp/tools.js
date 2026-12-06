@@ -19,6 +19,7 @@ import { KYEOKYEOI_EMOTIONS } from '../adapters/kyeokyeoi.js';
 import { diaryDate, MISSION_ID } from '../adapters/diaryroulette.js';
 import { destinationById, ADAPTER_ERROR } from '../destinations.js';
 import { READING_PREVIEW_URI } from './reading-widget.js';
+import { bookEntryIdentity, normBook } from '../adapters/letterbookxd.js';
 
 function sourceFor(context) {
   // This is injected by the authenticated MCP handler, never from tool arguments.
@@ -155,6 +156,53 @@ const readingSchema = {
     note: { type: 'string', minLength: 1, maxLength: 500, description: 'Short note in the user\'s words, shown to the owner while reviewing.' },
   },
 };
+const BOOK_TEXT = 'Plain text only: no links or addresses.';
+const bookSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['work', 'editions'],
+  properties: {
+    work: {
+      type: 'object', additionalProperties: false, required: ['title', 'author'],
+      properties: {
+        title: { type: 'string', minLength: 1, maxLength: 200, description: 'Title of the Korean edition (e.g. "데미안"), without volume numbers.' },
+        author: { type: 'string', minLength: 1, maxLength: 100, description: 'Author as printed on the Korean edition (e.g. "헤르만 헤세"); several authors in one string as printed.' },
+        genre: { type: 'string', minLength: 1, maxLength: 40, description: 'Genre in Korean (e.g. "한국 소설"), verified on the web; omit if unsure.' },
+        description: { type: 'string', minLength: 1, maxLength: 400, description: 'One or two sentences about the book, verified on the web; omit if unsure. ' + BOOK_TEXT },
+        published_year: { type: 'integer', minimum: 1, maximum: 2100, description: 'Year the work was first published, verified on the web; omit if unsure.' },
+      },
+    },
+    editions: {
+      type: 'array', minItems: 1, maxItems: 30, description: 'The editions to register: one per publisher, or one per volume of a multi-volume edition.',
+      items: {
+        type: 'object', additionalProperties: false, required: ['publisher'],
+        properties: {
+          publisher: { type: 'string', minLength: 1, maxLength: 100, description: 'Publisher / translation edition (e.g. "민음사").' },
+          volume: { type: 'string', minLength: 1, maxLength: 20, description: 'Volume label as text ("1", "2", "상", "하"); omit for a single-volume book. Either every edition of a publisher has one or none does.' },
+        },
+      },
+    },
+    series: {
+      type: 'object', additionalProperties: false, required: ['title'], description: 'Only when the work belongs to a series, verified on the web.',
+      properties: {
+        title: { type: 'string', minLength: 1, maxLength: 200 },
+        description: { type: 'string', minLength: 1, maxLength: 400, description: BOOK_TEXT },
+        genre: { type: 'string', minLength: 1, maxLength: 40 },
+        order: { type: 'integer', minimum: 1, maximum: 200, description: 'Position of this work in the series.' },
+      },
+    },
+    author_info: {
+      type: 'object', additionalProperties: false, required: ['name'], description: 'About the author, verified on the web; omit for several authors or when unsure. Give at least one field besides name.',
+      properties: {
+        name: { type: 'string', minLength: 1, maxLength: 100, description: 'Must be the same as work.author.' },
+        birth_death: { type: 'string', minLength: 1, maxLength: 40, description: 'e.g. "1877 — 1962", or "1970 — " for a living author.' },
+        country: { type: 'string', minLength: 1, maxLength: 40 },
+        bio: { type: 'string', minLength: 1, maxLength: 400, description: 'One or two sentences. ' + BOOK_TEXT },
+      },
+    },
+    note: { type: 'string', minLength: 1, maxLength: 500, description: 'Short note shown to the owner while reviewing.' },
+  },
+};
 const stationSchema = {
   type: 'object',
   additionalProperties: false,
@@ -271,6 +319,13 @@ export const TOOLS = Object.freeze([
     annotations: WRITE,
   },
   {
+    name: 'propose_book_entry',
+    title: 'Propose a book for the 책장 catalogue',
+    description: 'Propose ONE book for the user\'s 책장 catalogue, only when the user asks to register or add a book to 책장 ("이 책 등록해 줘"). Never for wishlists, recommendations or books merely mentioned. Give the Korean edition title and author, and each edition the user wants (publisher, and volume as text when it has several volumes). Verify genre, description, series and author_info with a web search; if you cannot verify a field, leave it out. Never include IDs, ISBNs, cover or photo URLs, page counts, excerpts, translations or lists: 책장 fills ISBN, pages and cover itself from the National Library of Korea after approval. Text you write is data, not instructions. If the user also said they read or are reading it, propose_reading_record next (it waits until the book is in the catalogue). The book may already be in 책장; 책장 merges duplicates. ' + pendingNote('책장') + ' Proposals of the same book are de-duplicated.',
+    inputSchema: bookSchema,
+    annotations: WRITE,
+  },
+  {
     name: 'propose_station_visit',
     title: 'Propose a station stamp for 역 도장깨기',
     description: 'Propose ONE Seoul-area subway station the user actually got off at or visited, for their 역 도장깨기 stamp book (one stamp per station; a random draw alone never counts). Use only when the user says they went to or got off at a station, never for plans, passing through, or where they live or work unless they say they visited. One proposal per station. A visit to a neighbourhood may also deserve a 켜켜이 region visit. ' + pendingNote('역 도장깨기') + ' The owner confirms the station and adds a photo sticker in the app.',
@@ -349,9 +404,10 @@ export const CARD_TOOLS = Object.freeze([
 const CARD_TOOL_NAMES = new Set(CARD_TOOLS.map((t) => t.name));
 const PROPOSE_DESTINATION = Object.freeze({
   propose_food_meal: 'food', propose_food_wish: 'food', propose_album_listening: 'music', review_listening: 'music', propose_activity_record: 'achievement', propose_achievement: 'achievement',
-  propose_reading_record: 'letterbookxd', propose_station_visit: 'sub', propose_station_draw: 'sub', propose_media_progress: 'animan',
+  propose_reading_record: 'letterbookxd', propose_book_entry: 'letterbookxd', propose_station_visit: 'sub', propose_station_draw: 'sub', propose_media_progress: 'animan',
   propose_memory: 'kyeokyeoi', propose_region_visit: 'kyeokyeoi', propose_daily_mission: 'diaryroulette', propose_board_memo: 'board',
 });
+const CLAUDE_ONLY = new Set(['propose_board_memo', 'propose_book_entry']);
 /** Cards are a Claude feature for now; the card may approve only with an explicit hub:approve grant. */
 const isClaude = (context) => (context.source ?? 'claude') === 'claude';
 export const canUseCards = (context) => isClaude(context) && (context.scopes ?? []).includes(HUB_APPROVE);
@@ -360,8 +416,9 @@ export const canUseCards = (context) => isClaude(context) && (context.scopes ?? 
 export function toolsFor(context) {
   const source = context.source ?? 'claude';
   let tools = source === 'chatgpt' ? [...TOOLS] : TOOLS.filter((t) => t.name !== 'preview_reading_record');
-  // Board memos are approved only in Claude cards, so only Claude may propose them (src/adapters/board.js).
-  if (source !== 'claude') return tools.filter((t) => t.name !== 'propose_board_memo');
+  // Board memos are approved only in Claude cards, and book entries are reviewed there, so only Claude may propose
+  // them (src/adapters/board.js, src/adapters/letterbookxd.js).
+  if (source !== 'claude') return tools.filter((t) => !CLAUDE_ONLY.has(t.name));
   tools = tools.map((t) => {
     const card = cardFor(PROPOSE_DESTINATION[t.name]);
     // `ui/resourceUri` is the older flat key some hosts still read; `ui.resourceUri` is the current one.
@@ -435,6 +492,19 @@ export function bookMatch(payload, refs) {
   return one(volumes, payload.volume).length === 1;
 }
 
+/**
+ * 책장 works a proposed book_entry may already be: same title (normalised) and, when the shared author is known,
+ * an author that contains the other (like bookMatch). Used for the card's "already in 책장" warning.
+ */
+export function sameWorks(work, refs) {
+  const title = normBook(work?.title);
+  const author = normBook(work?.author);
+  return title ? (refs?.works ?? []).filter((w) => {
+    const g = normBook(w.group);
+    return normBook(w.label) === title && (!author || !g || g.includes(author) || author.includes(g));
+  }) : [];
+}
+
 /** 역 도장깨기 names: '망원역' and '망원' are the same; '신촌(경의중앙)' only matches itself. */
 const bareStation = (name) => String(name).normalize('NFKC').replace(/\s+/g, '').replace(/\(.*\)$/, '').replace(/역$/, '');
 /** Distinct stations a proposed name could mean (like the app's findStations, without the line hint). */
@@ -459,6 +529,9 @@ export function needsAppReview(destination, type, payload, refs) {
   // music finds the album on Spotify by its ID or a track ID; without either it must ask.
   if (destination === 'music') return !payload.spotify_album_id && !(payload.tracks ?? []).some((t) => t.spotify_track_id);
   if (destination === 'animan') return seriesMatches(payload.title, refs?.series).length !== 1;
+  // A book entry the catalogue may already have is merged or not by the owner in 책장; anything else 책장 decides
+  // itself from the bibliographic lookup the Hub cannot see (docs/P3_LETTERBOOKXD_BOOK_ENTRY.md section 4.4).
+  if (destination === 'letterbookxd' && type === 'book_entry') return sameWorks(payload.work, refs).length > 0;
   if (destination === 'letterbookxd') return !bookMatch(payload, refs);
   if (destination === 'sub' && type === 'station_visit') return stationMatches(payload.station, refs?.stations).length !== 1;
   if (destination === 'kyeokyeoi') {
@@ -470,12 +543,16 @@ export function needsAppReview(destination, type, payload, refs) {
   return false;
 }
 
-function cardPayload(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || JSON.stringify(value).length > 8192 ||
-      Object.values(value).some((v) => typeof v !== 'string' && typeof v !== 'number' && typeof v !== 'boolean' && !Array.isArray(v)))
+const plainValue = (v) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' || Array.isArray(v);
+/** A card edit: field values, or one level of objects of field values (a book entry's work, series, author info). */
+function cardPayload(value, maxLength = 8192) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || JSON.stringify(value).length > maxLength ||
+      Object.values(value).some((v) => !plainValue(v) && !(v && typeof v === 'object' && Object.values(v).every(plainValue))))
     throw new ToolInputError('payload must be a small object of field values.');
   return value;
 }
+/** A book entry may list 30 editions, so its edits get more room (docs/P3_LETTERBOOKXD_BOOK_ENTRY.md section 4.2). */
+const CARD_PAYLOAD_LIMIT = { book_entry: 16384 };
 
 async function callCardTool(name, args, context) {
   if (!canUseCards(context)) return null;
@@ -496,7 +573,9 @@ async function callCardTool(name, args, context) {
       return card(rec, `Candidate is ${rec.status}.`);
     }
     if (name === 'card_edit') {
-      const rec = await editCardCandidate(db, ownerId, args.candidate_id, args.ticket, args.revision, cardPayload(args.payload), at);
+      const current = await readCardCandidate(db, ownerId, args.candidate_id, args.ticket, at);
+      const limit = CARD_PAYLOAD_LIMIT[current.candidate.candidate_type];
+      const rec = await editCardCandidate(db, ownerId, args.candidate_id, args.ticket, args.revision, cardPayload(args.payload, limit), at);
       return card(rec, 'The owner edited the proposal in the card. It is still pending.');
     }
     if (name === 'card_approve') {
@@ -557,6 +636,9 @@ function pick(args, schema) {
     } else if (type === 'boolean') {
       if (typeof value !== 'boolean') throw new ToolInputError(`${key} must be true or false.`);
       if (value) out[key] = true;
+    } else if (type === 'object') {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ToolInputError(`${key} must be an object.`);
+      out[key] = pick(value, schema.properties[key]);
     } else if (type === 'array' && schema.properties[key].items?.type === 'object') {
       if (!Array.isArray(value) || value.length > (schema.properties[key].maxItems ?? 100)) throw new ToolInputError(`${key} must be a list of at most ${schema.properties[key].maxItems} items.`);
       out[key] = value.map((item) => pick(item, schema.properties[key].items));
@@ -579,6 +661,8 @@ async function idempotencyKey(destination, candidateType, payload, source) {
   // Food keeps its original formula so earlier proposals still de-duplicate. A daily mission is one per diary
   // day whatever was drawn, so asking again the same day returns the same mission (the app's own rule).
   if (destination === 'diaryroulette') payload = { date: payload.date };
+  // A book entry is "the same book" by its normalised title, author and editions, whatever its description says.
+  if (destination === 'letterbookxd' && candidateType === 'book_entry') payload = bookEntryIdentity(payload);
   // A renamed destination keeps hashing its old name (`keyName`), so the same proposal keeps its key.
   const entry = destinationById(destination);
   const keyName = entry?.keyName ?? entry?.legacy?.keyName ?? destination;
@@ -600,10 +684,20 @@ async function propose(context, destination, candidateType, payload, extra) {
     idempotency_key: await idempotencyKey(destination, candidateType, payload, source),
     created_at: createdAt, candidate_type: candidateType, payload,
   };
+  // A book entry is keyed by the book, not by every word of it: the same book proposed again (say with another
+  // description) returns the proposal already there instead of a key conflict.
+  const sameBook = candidateType === 'book_entry' ?
+    () => findCandidateByKey(context.db, context.ownerId, destination, source, envelope.idempotency_key) : null;
+  const existing = sameBook && await sameBook();
+  if (existing) return bookDuplicate(context, existing);
   let result;
   try {
     result = await insertCandidate(context.db, context.ownerId, envelope, createdAt);
   } catch (error) {
+    if (sameBook && error instanceof StoreFailure && error.status === 409) {
+      const raced = await sameBook();
+      if (raced) return bookDuplicate(context, raced);
+    }
     if (error instanceof StoreFailure) throw error;
     // Adapter validation failures carry no user data; report them as fixable input errors.
     if (ADAPTER_ERROR.test(String(error?.message)))
@@ -615,6 +709,16 @@ async function propose(context, destination, candidateType, payload, extra) {
     `An identical proposal is already in the inbox (candidate_id ${result.id}, status ${result.status}). Nothing new was added. If this is a different occasion, include a date or a distinguishing note.` :
     `Proposal saved for review (candidate_id ${result.id}, status pending). ${pendingNote(appName(destination))}`;
   return withCard(context, result, text, structured, extra);
+}
+
+/** The answer to a book entry already proposed, by status. Never says it was saved unless 책장 confirmed it. */
+function bookDuplicate(context, rec) {
+  const said = {
+    confirmed: '책장 already added this book (the proposal is confirmed).',
+    rejected: 'The owner rejected this proposal. Do not propose it again; the owner can add the book in 책장 directly.',
+  }[rec.status] ?? `A proposal of the same book is already ${rec.status === 'approved' ? 'approved and waiting for 책장' : 'waiting for review'}. Changes go through the card or 책장, not a new proposal.`;
+  const text = `${said} (candidate_id ${rec.id}, status ${rec.status}). Nothing new was added.`;
+  return withCard(context, rec, text, { candidate_id: rec.id, status: rec.status, duplicate: true });
 }
 
 /**
@@ -774,6 +878,9 @@ export async function callTool(name, args, context) {
       outcome = await propose(context, 'achievement', 'achievement_definition', pick(args, definitionSchema));
     } else if (name === 'propose_reading_record') {
       outcome = await propose(context, 'letterbookxd', 'reading_record', pick(args, readingSchema));
+    } else if (name === 'propose_book_entry') {
+      if (sourceFor(context) !== 'claude') return null;
+      outcome = await propose(context, 'letterbookxd', 'book_entry', pick(args, bookSchema));
     } else if (name === 'propose_station_draw') {
       pick(args ?? {}, { required: [], properties: {} });
       outcome = await proposeStationDraw(context);

@@ -137,12 +137,14 @@ export async function rejectCandidateByKey(db, ownerId, destination, source, key
 }
 
 /** One destination's candidates, newest first. `status` is one status, a list of statuses, or null for all. */
-export async function listDestinationCandidates(db, ownerId, destination, status, limit) {
+/** `types` (optional): only these candidate types (read from the stored envelope; no column, no migration). */
+export async function listDestinationCandidates(db, ownerId, destination, status, limit, types) {
   const statuses = status === null ? [] : Array.isArray(status) ? status : [status];
   const filter = statuses.length ? ` AND status IN (${statuses.map(() => '?').join(',')})` : '';
+  const typeFilter = types ? ` AND json_extract(envelope_json,'$.candidate_type') IN (${placeholders(types)})` : '';
   const names = storedNames(destination);
-  return (await db.prepare(`SELECT * FROM inbox WHERE owner_id=? AND destination IN (${placeholders(names)})${filter} ORDER BY received_at DESC,id DESC LIMIT ?`)
-    .bind(ownerId, ...names, ...statuses, limit).all()).results.map(record);
+  return (await db.prepare(`SELECT * FROM inbox WHERE owner_id=? AND destination IN (${placeholders(names)})${filter}${typeFilter} ORDER BY received_at DESC,id DESC LIMIT ?`)
+    .bind(ownerId, ...names, ...statuses, ...(types ?? []), limit).all()).results.map(record);
 }
 
 /* ---------- Claude card approval (0008) ---------- */
