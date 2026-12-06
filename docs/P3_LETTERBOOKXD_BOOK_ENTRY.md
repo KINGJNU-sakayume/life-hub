@@ -1,7 +1,7 @@
 # P3 — 책장 책 등록 (`book_entry`) 설계
 
-> **상태: 설계 초안 (2026-12-06).** 코드·마이그레이션·배포는 아직 없습니다. 소유자가 이 문서를 승인한 뒤 단계별로
-> 구현합니다(10절). 책장(letterbookxd) 쪽 내부 규칙(카탈로그 추가분 층, 병합, 국립중앙도서관 조회)은 letterbookxd
+> **상태: 설계 확정 (2026-12-06), 구현 전.** 소유자가 11절의 결정 11개를 모두 추천안대로 확정했습니다. 코드·마이그레이션·
+> 배포는 아직 없으며, 구현은 별도 지시에 따라 단계별로 합니다(10절). 책장(letterbookxd) 쪽 내부 규칙(카탈로그 추가분 층, 병합, 국립중앙도서관 조회)은 letterbookxd
 > 저장소의 설계(이하 **②**)가 정하고, 이 문서는 Life Hub가 맡는 부분(계약, 멱등성, MCP 도구, 카드, 저장·동기화 통로,
 > refs)만 정합니다. 두 문서가 어긋나면 이 문서를 기준으로 맞춥니다.
 >
@@ -18,8 +18,8 @@ ISBN·쪽수·표지를 채워 카탈로그 **추가분**(additions)에 넣고 �
 하지 않는 것: Hub가 서지정보를 조회하는 일(인증키는 책장 브라우저에만 있음), Hub가 카탈로그를 해석·병합하는 일,
 기존 `reading_record` 계약과 독서 기록 동기화 문서(`letterbookxd/v1/sync`, 형식 v2)의 변경.
 
-이미 정한 것(요청 1~8)은 그대로 따릅니다. 아래에서 "결정"이라고 쓴 곳은 이 문서가 새로 정하는 부분이고, 소유자가
-바꿀 수 있는 항목은 11절 질문 목록에 모았습니다.
+이미 정한 것(요청 1~8)은 그대로 따릅니다. 아래에서 "확정"이라고 쓴 곳은 이 문서가 새로 정해 소유자가 확정한 부분이며,
+11절에 결정 번호(Q1~Q11)와 이유를 모았습니다.
 
 ## 1. 계약 v2: `book_entry`
 
@@ -42,7 +42,7 @@ if (!check(candidate.payload)) throw new Error(`Invalid letterbookxd ${candidate
   "계약 v2"는 이 저장소 문서상의 이름입니다.
 - 오류 문구는 `Invalid letterbookxd …`/`Unsupported letterbookxd …`로 시작해야 `ADAPTER_ERROR`(`src/destinations.js`)가
   "고칠 수 있는 입력 오류"로 바꿔 줍니다. 문구에 사용자 데이터는 넣지 않습니다.
-- `book_entry`의 출처(source)는 `claude`만 받습니다(결정, 11절 Q1). 선례는 `src/adapters/board.js`(Claude 카드에서만
+- `book_entry`의 출처(source)는 `claude`만 받습니다(확정, 11절 Q1). 선례는 `src/adapters/board.js`(Claude 카드에서만
   승인되는 메모)입니다. `source` 필드는 인증이 아니라 OAuth 역할에서 Hub가 채운 값이며, 이 제한은 "다른 클라이언트의
   도구 목록에서 빠뜨린 것"을 어댑터에서 한 번 더 막는 장치입니다.
 
@@ -65,8 +65,8 @@ if (!check(candidate.payload)) throw new Error(`Invalid letterbookxd ${candidate
 | `editions[].volume` | | 한 줄 문자열 | 20 | `"1"`, `"상"`, `"하"` 등. 숫자도 **문자열**로 |
 | `series` | | 객체 | — | 있으면 `title` 필수 |
 | `series.title` | (✓) | 한 줄 문자열 | 200 | |
-| `series.description` | | 여러 줄 문자열 | 400 | (초안에 상한이 없어 `work.description`과 맞춤, Q9) |
-| `series.genre` | | 한 줄 문자열 | 40 | (`work.genre`와 맞춤, Q9) |
+| `series.description` | | 여러 줄 문자열 | 400 | (`work.description`과 맞춤, 확정 Q9) |
+| `series.genre` | | 한 줄 문자열 | 40 | (`work.genre`와 맞춤, 확정 Q9) |
 | `series.order` | | 정수 | 1~200 | 시리즈 안에서 이 작품의 순서 |
 | `author_info` | | 객체 | — | 있으면 `name` + 다른 필드 1개 이상 |
 | `author_info.name` | (✓) | 한 줄 문자열 | 100 | `work.author`와 같아야 함(아래 규칙 4) |
@@ -90,7 +90,7 @@ if (!check(candidate.payload)) throw new Error(`Invalid letterbookxd ${candidate
 ### 1.4 교차 검증 (서로 어긋나는 조합)
 
 1. **주소 금지:** 어떤 문자열에도 `http://`, `https://`, `www.`(대소문자 무시)가 들어 있으면 거절합니다. 표지 주소가
-   소개문에 섞여 들어오는 길을 막습니다(결정, Q8).
+   소개문에 섞여 들어오는 길을 막습니다(확정, Q8).
 2. **판본 중복 금지:** `editions` 안에서 (정규화한 `publisher`, 정규화한 `volume ?? ''`) 쌍이 겹치면 거절합니다.
    정규화 = `normTitle`과 같은 규칙(NFKC, 소문자, 글자·숫자만 남김; `src/mcp/tools.js`).
 3. **권 표기 혼재 금지:** 같은 출판사에 `volume`이 있는 판본과 없는 판본이 섞이면 거절합니다("가상출판사" + "가상출판사 1권").
@@ -296,14 +296,14 @@ Proposals of the same book are de-duplicated.
 - 작품 경고가 있으면 앞에 "이미 책장에 같은 책이 있을 수 있어요. 책장에서 합칠지 확인해요."를 붙입니다.
 - `later`(앱에서 한 번 더 확인) 버튼 이름: "책장에서 확인할게요".
 
-서버 쪽 `needsAppReview('letterbookxd', 'book_entry', payload, refs)`(결정, Q2):
+서버 쪽 `needsAppReview('letterbookxd', 'book_entry', payload, refs)`(확정, Q2):
 
 - refs에 같은 작품이 있으면(작품 경고 조건) **true** — 카드가 무엇을 보냈든 책장이 소유자에게 묻습니다.
 - 그 밖에는 **false** — 책장이 자동 반영 설정(「Claude에서 승인된 항목 자동 반영」)이 켜져 있으면 서지 조회를 해 보고,
   판본마다 결과가 **정확히 하나로 정해질 때만** 묻지 않고 추가분에 넣습니다. 하나로 정해지지 않으면 책장이 스스로 "확인 필요"
   목록에 둡니다(②의 규칙). 즉 "정해지지 않으면 묻는다"는 Hub가 아니라 책장이 판단합니다. Hub는 서지정보를 볼 수 없기
   때문입니다.
-- 대안 "항상 true"(모든 책 등록을 책장에서 한 번 더 확인)는 Q2에서 고를 수 있습니다.
+- "항상 true"(모든 책 등록을 책장에서 한 번 더 확인)는 택하지 않았습니다(Q2).
 
 승인은 언제나 `approved`일 뿐입니다. 카드 문구는 기존대로 "승인했어요. 다음에 책장을 열면 …"이며, 책장이 추가분에 넣고
 영수증을 보내야 `confirmed`가 됩니다.
@@ -331,7 +331,7 @@ Proposals of the same book are de-duplicated.
 | 구현 크기(Hub) | `checks.js` 한 줄 | 라우팅 몇 줄, 레지스트리 필드, `checks.js` 한 줄, 테스트 |
 | 구현 크기(책장) | 기존 동기화 루프에 필드 추가 | 같은 루프를 문서 이름만 바꿔 한 번 더 돌림(같은 GET → 병합 → PUT If-Match) |
 
-**추천: (나).** 소유자의 기본안을 뒤집을 근거가 없습니다. 결정적인 이유는 첫 줄입니다: 가장 중요한 독서 기록 문서를 전혀
+**확정: (나).** 소유자의 기본안을 뒤집을 근거가 없습니다. 결정적인 이유는 첫 줄입니다: 가장 중요한 독서 기록 문서를 전혀
 건드리지 않고, 기기마다 업데이트 시점이 달라도 안전합니다. Hub 쪽 추가 구현은 작습니다.
 
 ### 5.2 (나)의 설계
@@ -408,14 +408,14 @@ Proposals of the same book are de-duplicated.
 | editions | 고정 약 34자 + ID 12 + 출판사 5 + group(작품 ID 12 + `/` + 권) 15 ≈ 66자 | 약 495 | 같음 |
 
 editions는 **권마다 한 항목**이라 여러 권짜리 책이 많으면 작품 수보다 훨씬 빨리 찹니다(20권짜리 만화 하나 = 20항목).
-번들 카탈로그(약 60KB)의 실제 작품·판본 항목 수는 이 저장소에서 볼 수 없으므로 ②에서 측정합니다. 판단 기준(Q11):
+번들 카탈로그(약 60KB)의 실제 작품·판본 항목 수는 이 저장소에서 볼 수 없으므로 ②에서 측정합니다. 판단 기준(확정, Q11):
 
 - editions나 works가 **350개(상한의 70%)를 넘으면** `src/destinations.js`의 letterbookxd에
   `refLimits: { works: { items: 1500, bytes: 98304 }, editions: { items: 3000, bytes: 196608 } }`처럼 올립니다(sub의 선례).
   카드는 이 목록을 `card_*` 결과로 받으므로 카드 응답이 커지는 것이 대가입니다.
 - **길이 어긋남:** 계약은 제목 200자·지은이 100자인데 refs는 `label` 80자·`group` 40자입니다. 긴 항목이 하나라도 있으면
-  책장의 refs 업로드 전체가 `400 Invalid items`로 실패합니다. 추천(Q3): Hub의 `refLimits`에 종류별 `label`/`group` 길이를
-  더해 letterbookxd `works`만 `label: 200, group: 100`으로 올립니다. 그 전까지 책장은 넘는 항목을 **건너뛰고** 나머지를
+  책장의 refs 업로드 전체가 `400 Invalid items`로 실패합니다. 확정(Q3): Hub의 `refLimits`에 종류별 `label`/`group` 길이를
+  더해 letterbookxd `works`만 `label: 200, group: 100`으로 올립니다(H2). H2 배포 전, 그리고 그 뒤에도 상한을 넘는 항목이 있으면 책장은 그 항목을 **건너뛰고** 나머지를
   올려야 합니다(② 필수 사항; 목록 전체 실패 금지).
 
 ## 7. 권한·보안 점검표 (AGENTS.md)
@@ -439,7 +439,7 @@ editions는 **권마다 한 항목**이라 여러 권짜리 책이 많으면 작
 
 책장의 어느 기기든 업데이트 전 버전이 `GET /letterbookxd/v1/candidates?status=open`으로 `book_entry`를 받으면, 그 앱이
 모르는 유형을 어떻게 다룰지 이 저장소에서는 알 수 없습니다(무시, 오류, 잘못된 반영 모두 가능). 그래서 Hub가 먼저 막습니다
-(결정, Q4):
+(확정, Q4):
 
 - 레지스트리 letterbookxd에 `listOnRequest: ['book_entry']`를 둡니다. 후보 목록 API는 이 유형을 **앱이
   `?types=reading_record,book_entry`처럼 이름을 대어 요청할 때만** 돌려줍니다. `types`가 없으면 지금과 똑같이
@@ -479,7 +479,7 @@ editions는 **권마다 한 항목**이라 여러 권짜리 책이 많으면 작
 - `hub:approve` 없는 연결, 티켓 없는 호출, 모델 쪽 도구 목록 어디에서도 `book_entry` 승인·수정·거절 불가(기존 "model can never
   approve" 단언이 이 유형도 덮는지 확인).
 - `card_edit`의 중첩 payload가 어댑터 규칙을 통과해야만 저장, 아니면 변경 없음. 16,384자 상한.
-- refs에 같은 작품이 있으면 `card_approve` 뒤 `needs_app_review: true`, 없으면 `false`(Q2 결정에 맞춰).
+- refs에 같은 작품이 있으면 `card_approve` 뒤 `needs_app_review: true`, 없으면 `false`(확정 Q2).
 - refs 목록은 `card_*` 결과에만 있고 제안 결과에는 없음.
 - 카드 문서 크기 < 27,000바이트 유지, 외부 도메인 없음, 소개문 속 `<script>`가 이스케이프됨.
 
@@ -494,7 +494,7 @@ editions는 **권마다 한 항목**이라 여러 권짜리 책이 많으면 작
 **refs·목록 (`test/letterbookxd.test.js`, `test/server.test.js`)**
 - `types` 없이 `GET /candidates` → `book_entry` 안 나옴. `?types=reading_record,book_entry` → 나옴. 모르는 유형 → 400.
 - `book_entry` 영수증(`entity_type: 'book_entry'`) → `confirmed`. 
-- (Q3을 택하면) `refLimits`의 `label`/`group` 길이: letterbookxd `works` 200/100 허용, 다른 목적지는 80/40 그대로.
+- (확정 Q3) `refLimits`의 `label`/`group` 길이: letterbookxd `works` 200/100 허용, 다른 목적지는 80/40 그대로.
 
 ## 10. 단계와 배포 순서
 
@@ -504,7 +504,7 @@ D1 **마이그레이션은 필요 없습니다**(후보 유형은 `envelope_json
 | 단계 | 저장소 | 내용 | 주요 변경 파일 |
 | --- | --- | --- | --- |
 | H1 | life-hub | 계약·목록 보호·도구·카드 | `src/adapters/letterbookxd.js`, `src/destinations.js`(`types`, `listOnRequest`, `grants`), `src/inbox/api.js`·`src/server/store.js`(`types` 필터), `src/mcp/tools.js`(스키마, `pick` 중첩, 키·중복 처리, 노출, `needsAppReview`, `cardPayload`), `src/mcp/cards/letterbookxd.js`, `src/mcp/cards/index.js`, 테스트 `letterbookxd`/`mcp`/`cards`/`server`, `docs/P3_LETTERBOOKXD.md` |
-| H2 | life-hub | 추가분 동기화 통로(+ 필요 시 refs 상한) | `src/destinations.js`(`sync.docs`, `refLimits`), `src/server/index.js`(라우팅), `src/sync/checks.js`, `src/inbox/api.js`(Q3 길이 상한), 테스트 `sync`/`server`, `docs/P6_SYNC.md`(문서 이름 절 추가) |
+| H2 | life-hub | 추가분 동기화 통로, refs 길이 상한(Q3), refs 개수 상한(Q11 조건 충족 시) | `src/destinations.js`(`sync.docs`, `refLimits`), `src/server/index.js`(라우팅), `src/sync/checks.js`, `src/inbox/api.js`(Q3 길이 상한), 테스트 `sync`/`server`, `docs/P6_SYNC.md`(문서 이름 절 추가) |
 | L1 | letterbookxd (②) | 추가분 층 + `/sync/catalog` 동기화 + refs에 추가분 포함 | ②가 정함 |
 | L2 | letterbookxd (②) | `?types=reading_record,book_entry`로 받기, 서지 조회 후 추가분 등록, 영수증 | ②가 정함 |
 
@@ -516,23 +516,21 @@ D1 **마이그레이션은 필요 없습니다**(후보 유형은 `envelope_json
 
 H1·H2 PR마다 `npm run check`(현재 `package.json`의 `check`: 파일별 `node --check` + `npm test`)를 통과시킵니다.
 
-## 11. 소유자가 결정할 질문
+## 11. 확정된 결정 (2026-12-06, 소유자가 추천안대로 모두 확정)
 
-1. **도구를 Claude에만 노출?** 추천: 예. 환각되기 쉬운 필드를 바로잡는 곳이 Claude 카드이고, 나중에 노출만 넓히면 됨.
-2. **`needs_app_review` 정책?** 추천: refs에 같은 작품이 있을 때만 강제, 나머지는 책장이 서지 조회 결과로 판단. 이유: Hub는
-   서지정보를 못 보므로 "하나로 정해지는가"는 책장만 판단할 수 있음. (대안: 항상 책장 확인)
-3. **제목 200·지은이 100 vs refs 80·40?** 추천: `refLimits`에 종류별 `label`/`group` 길이를 더해 letterbookxd `works`만
-   200/100으로. 이유: 긴 제목 하나가 refs 업로드 전체를 실패시키는 것을 막고, 계약 길이는 `reading_record`와 맞춤.
-4. **옛 책장 보호 방식?** 추천: `?types=` 요청 시에만 `book_entry`를 돌려줌. 이유: Hub를 먼저 켜도 업데이트 안 된 다른 기기의
-   책장이 모르는 유형을 받지 않음. (대안: 도구를 기능 플래그로 끄고 L2 뒤에 켬 — 그동안 제안을 못 받음)
-5. **거절된 책을 다시 제안하면?** 추천: 같은 키라 새 후보를 만들지 않고 "거절된 제안"이라고 알림. 이유: 거절은 소유자의
-   결정이므로 모델이 다시 밀어 넣지 않게 함. 다시 원하면 책장에서 직접 추가.
-6. **카탈로그 문서 크기 상한?** 추천: 기본 1 MiB, 책장이 900 KiB에서 자동 업로드 중단. 이유: 최악 약 250권, 보통 약 700권을
-   담고 독서 기록과 따로 셈.
-7. **카드 편집 payload 상한?** 추천: `book_entry`만 16,384자. 이유: 최악 약 7,200자에 이스케이프 여유.
-8. **문자열 속 주소 금지?** 추천: 예. 이유: 표지·사진 주소가 소개문으로 들어오는 길을 막음(금지 필드의 우회 차단).
-9. **`series.description`/`series.genre` 길이?** 추천: 400/40(작품 필드와 같게). 이유: 초안에 값이 없어 맞춤.
-10. **카탈로그 문서의 최소 모양 이름(`doc: 'catalog'`, `version: 1`)?** 추천: 이대로 ②에 전달. 이유: Hub 검사는 두 문서가 서로의
-    자리에 못 들어가게 하는 데만 쓰고, 나머지는 ②가 정함.
-11. **refs 상한 상향 시점?** 추천: ②에서 works·editions 항목 수를 재고, 350개(70%)를 넘으면 H2에서 `refLimits`를 올림.
-    이유: 여러 권짜리 책은 권마다 항목을 차지해 editions가 먼저 참.
+| # | 질문 | 확정 | 이유 |
+| --- | --- | --- | --- |
+| Q1 | 도구 노출 범위 | `propose_book_entry`는 Claude에만 노출하고, 어댑터도 `book_entry`는 `source: claude`만 받음 | 환각되기 쉬운 필드를 바로잡는 곳이 Claude 카드. 나중에 노출만 넓히면 됨(계약 변경 없음) |
+| Q2 | `needs_app_review` 정책 | refs에 같은 작품이 있을 때만 강제(true), 나머지는 false이고 책장이 서지 조회 결과로 판단 | Hub는 서지정보를 볼 수 없어 "하나로 정해지는가"는 책장만 판단 가능 |
+| Q3 | 제목 200·지은이 100 vs refs 80·40 | 계약 길이는 그대로. `refLimits`에 종류별 `label`/`group` 길이를 더해 letterbookxd `works`만 200/100 (H2) | 긴 제목 하나가 refs 업로드 전체를 400으로 실패시키는 것을 막고, `reading_record`와 길이를 맞춤 |
+| Q4 | 옛 책장 보호 | `listOnRequest: ['book_entry']`, 목록 API는 `?types=`로 이름을 댈 때만 돌려줌 | Hub를 먼저 켜도 업데이트 안 된 다른 기기의 책장이 모르는 유형을 받지 않음 |
+| Q5 | 거절된 책을 다시 제안 | 같은 키라 새 후보를 만들지 않고 "소유자가 거절한 제안"이라고 알림 | 거절은 소유자의 결정. 다시 원하면 책장에서 직접 추가 |
+| Q6 | 카탈로그 문서 크기 상한 | 기본 1 MiB, `keep` 10. 책장은 900 KiB에서 자동 업로드를 멈추고 알림 | 최악 약 250권, 보통 약 700권. 독서 기록과 따로 셈 |
+| Q7 | 카드 편집 payload 상한 | `book_entry`만 16,384자(다른 유형은 8,192자 그대로) | 최악 약 7,200자에 이스케이프 여유 |
+| Q8 | 문자열 속 주소 | 모든 문자열에서 `http://`·`https://`·`www.` 금지 | 표지·사진 주소가 소개문으로 들어오는 길(금지 필드 우회)을 막음 |
+| Q9 | `series.description`/`series.genre` 길이 | 400/40 | 작품 필드와 같게 |
+| Q10 | 카탈로그 문서 최소 모양 | `app: 'letterbookxd'`, `doc: 'catalog'`, `version: 1`, `logs` 없음. 이대로 ②에 전달 | Hub 검사는 두 문서가 서로의 자리에 못 들어가게 하는 데만 쓰고, 나머지는 ②가 정함 |
+| Q11 | refs 개수 상한 상향 시점 | ②가 works·editions 항목 수를 재고, 어느 쪽이든 350개(상한의 70%)를 넘으면 H2(또는 그 뒤)에서 6.1절의 값으로 올림 | 여러 권짜리 책은 권마다 항목을 차지해 editions가 먼저 참 |
+
+동기화 통로는 (나)로 확정했습니다(5절). ②(letterbookxd 설계)는 Q2·Q3·Q4·Q6·Q10·Q11의 책장 쪽 몫(서지 조회 판단, 넘는 refs
+항목 건너뛰기, `?types=` 요청, 900 KiB 중단, 문서 모양, 항목 수 측정)을 이 표에 맞춥니다.
