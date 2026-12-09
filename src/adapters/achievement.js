@@ -7,6 +7,10 @@
  *   matches it against the owner's own category tree, and the owner picks when it is not exact.
  * - `value`/`unit` only when the user gave an amount ("5km", "30분", "1만원"); the app converts units.
  * - No photos, no achievement IDs, no category IDs from the assistant.
+ * - Workouts (optional, the app's recordParts): `sets` (2–999) repeats `value` ("10회 × 3"); `metrics` are other
+ *   amounts of the same record, each with a unit ("40분", "190bpm"); `entries` are exercise rows of one session
+ *   (`category` name, optional `label` for the variation, `tags`, `metrics`). A gym session is one record of
+ *   피트니스 with its exercises as entries, not one record per exercise.
  *
  * `achievement_definition` (cards stage 4): a custom achievement the user asked for ("러닝 누적 100km 업적 만들어줘").
  * Flat fields so a card can edit them: `title`, optional `description`, optional `category` (name, matched like
@@ -19,17 +23,31 @@ import { isObject, hasOnly, validDate, requiredText, optionalText, validateHubEn
 const SOURCES = new Set(['chatgpt', 'claude', 'codex', 'manual']);
 export const MAX_TAGS = 10;
 
+export const MAX_METRICS = 10;
+export const MAX_ENTRIES = 20;
+
+const amount = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1e9;
+const setCount = (v) => v === undefined || (Number.isInteger(v) && v >= 2 && v <= 999);
+function tagList(v) {
+  if (v === undefined) return true;
+  if (!Array.isArray(v) || v.length === 0 || v.length > MAX_TAGS || !v.every((t) => requiredText(t, 30))) return false;
+  return new Set(v.map((t) => t.trim())).size === v.length;
+}
+const metric = (m) => isObject(m) && hasOnly(m, ['value', 'unit', 'sets']) && amount(m.value) && requiredText(m.unit, 20) && setCount(m.sets);
+const metricList = (v, max) => v === undefined || (Array.isArray(v) && v.length > 0 && v.length <= max && v.every(metric));
+const entry = (e) => isObject(e) && hasOnly(e, ['category', 'label', 'tags', 'metrics']) && requiredText(e.category, 60) &&
+  optionalText(e.label, 40) && tagList(e.tags) && metricList(e.metrics, MAX_METRICS);
+
 function validRecord(p) {
-  if (!hasOnly(p, ['category', 'date', 'value', 'unit', 'tags', 'memo']) ||
+  if (!hasOnly(p, ['category', 'date', 'value', 'unit', 'sets', 'tags', 'memo', 'metrics', 'entries']) ||
     !requiredText(p.category, 60) || !validDate(p.date) || !optionalText(p.unit, 20) || !optionalText(p.memo, 500))
     return false;
-  if (p.value !== undefined && (typeof p.value !== 'number' || !Number.isFinite(p.value) || p.value < 0 || p.value > 1e9)) return false;
-  // A unit without a value means nothing.
-  if (p.unit !== undefined && p.value === undefined) return false;
-  if (p.tags !== undefined) {
-    if (!Array.isArray(p.tags) || p.tags.length === 0 || p.tags.length > MAX_TAGS || !p.tags.every((t) => requiredText(t, 30))) return false;
-    if (new Set(p.tags.map((t) => t.trim())).size !== p.tags.length) return false;
-  }
+  if (p.value !== undefined && !amount(p.value)) return false;
+  // A unit or a set count without a value means nothing.
+  if ((p.unit !== undefined || p.sets !== undefined) && p.value === undefined) return false;
+  if (!setCount(p.sets) || !tagList(p.tags) || !metricList(p.metrics, MAX_METRICS)) return false;
+  if (p.entries !== undefined && (!Array.isArray(p.entries) || p.entries.length === 0 || p.entries.length > MAX_ENTRIES || !p.entries.every(entry)))
+    return false;
   return true;
 }
 

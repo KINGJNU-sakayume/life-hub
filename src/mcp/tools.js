@@ -110,7 +110,28 @@ const albumSchema = {
     note: { type: 'string', minLength: 1, maxLength: 500 },
   },
 };
-const ACHIEVEMENT_CATEGORIES = '피트니스(러닝·걷기·등산·사이클링·수영·벤치 프레스·스쿼트·데드리프트·푸시업·턱걸이·플랭크·요가·필라테스) 건강(수면·금주·금연) 영양(요리·수분 섭취·식단 관리) 학습(독서·강의·공부·영어·일본어·중국어·스페인어) 마음 챙김(명상·일기·감사 일기·디지털 디톡스) 여행(국내·해외·캠핑) 문화생활(영화·공연·전시) 창작(글쓰기·음악·그림·사진) 커리어(업무·자격증·네트워킹) 재정(투자·저축·가계부) 기술(코딩·알고리즘) 사회활동(봉사활동·기부·헌혈) 관계(가족·친구) 생활(청소·정리·반려동물), and for milestones and one-off experiences 인생 챕터 / 경험치 / 사건사고 subcategories';
+const ACHIEVEMENT_CATEGORIES = '피트니스(러닝·걷기·등산·사이클링·수영·근력 운동: 벤치 프레스·스쿼트·데드리프트·덤벨·머신, 맨몸 운동: 푸시업·턱걸이·플랭크, 요가·필라테스) 건강(수면·금주·금연) 영양(요리·수분 섭취·식단 관리) 학습(독서·강의·공부·영어·일본어·중국어·스페인어) 마음 챙김(명상·일기·감사 일기·디지털 디톡스) 여행(국내·해외·캠핑) 문화생활(영화·공연·전시) 창작(글쓰기·음악·그림·사진) 커리어(업무·자격증·네트워킹) 재정(투자·저축·가계부) 기술(코딩·알고리즘) 사회활동(봉사활동·기부·헌혈) 관계(가족·친구) 생활(청소·정리·반려동물), and for milestones and one-off experiences 인생 챕터 / 경험치 / 사건사고 subcategories';
+const metricSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['value', 'unit'],
+  properties: {
+    value: { type: 'number', minimum: 0, maximum: 1000000000, description: 'Amount: weight, reps, time, distance … of one set when sets is given.' },
+    unit: { type: 'string', minLength: 1, maxLength: 20, description: 'Its unit: kg, 회, 초, 분, km, bpm, kcal …' },
+    sets: { type: 'integer', minimum: 2, maximum: 999, description: 'How many sets of this amount ("12회 × 3" → value 12, unit 회, sets 3).' },
+  },
+};
+const entrySchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['category'],
+  properties: {
+    category: { type: 'string', minLength: 1, maxLength: 60, description: 'The exercise\'s category as the app names it: 스쿼트, 벤치 프레스, 데드리프트, 턱걸이, 플랭크, 걷기, 덤벨·머신 (other machine or dumbbell work) …' },
+    label: { type: 'string', minLength: 1, maxLength: 40, description: 'The variation, briefly: 고블릿 덤벨, 인클라인 덤벨, 어시스트 머신, 레그프레스.' },
+    tags: { type: 'array', minItems: 1, maxItems: 10, uniqueItems: true, items: { type: 'string', minLength: 1, maxLength: 30 }, description: 'One-word keywords for this exercise only, no "#" (PR, 덤벨).' },
+    metrics: { type: 'array', minItems: 1, maxItems: 10, items: metricSchema, description: 'Its amounts, weight first: 10 kg, then 10 회 with sets 3. Several set groups as separate items (6 회, then 8 회 × 2).' },
+  },
+};
 const activitySchema = {
   type: 'object',
   additionalProperties: false,
@@ -122,6 +143,9 @@ const activitySchema = {
     unit: { type: 'string', minLength: 1, maxLength: 20, description: 'Unit of value as the user said it or its usual short form: km, m, 분, 시간, 회, 세트, 쪽, 권, 원, 만원, L, ml, 잔, 걸음, kg, 개, 명, 곡. Requires value; the app converts units.' },
     tags: { type: 'array', minItems: 1, maxItems: 10, uniqueItems: true, items: { type: 'string', minLength: 1, maxLength: 30 }, description: 'One-word Korean keywords for notable details the user mentioned, no "#": places (남산, 한라산, 한강자전거길), kinds (콘서트, 뮤지컬, 자유형, 베이킹), occasions (대회, PB, 완주, 새벽, 입사, 승진, 무지출). Achievements look for such tags.' },
     memo: { type: 'string', minLength: 1, maxLength: 500, description: 'Short note in the user\'s words. Do not paste the conversation.' },
+    sets: { type: 'integer', minimum: 2, maximum: 999, description: 'How many sets value was done, when the user gave sets ("10회 3세트" → value 10, unit 회, sets 3). Requires value.' },
+    metrics: { type: 'array', minItems: 1, maxItems: 10, items: metricSchema, description: 'Other amounts of the same activity, each with its unit: a 4.5km run that took 40분 at 190bpm → value 4.5 km, metrics [40 분, 190 bpm]; a session\'s 216 kcal.' },
+    entries: { type: 'array', minItems: 1, maxItems: 20, items: entrySchema, description: 'Exercises of one workout session. Propose a gym session ONCE, as category 피트니스 (or 근력 운동) with its duration as value, and list each exercise here — not one proposal per exercise. Leave out exercises the user gave no amount for.' },
   },
 };
 const definitionSchema = {
@@ -293,7 +317,7 @@ export const TOOLS = Object.freeze([
   {
     name: 'propose_activity_record',
     title: 'Propose an activity record for 업적 라이브러리',
-    description: 'Propose ONE activity the user actually did, for their 업적 라이브러리 (a personal tracker that turns records — workouts, reading, study, saving, meditation, culture, chores, milestones — into achievements). Use only when the user says they did it, never for plans or wishes. One proposal per activity and day; several activities mean several proposals. It may accompany a proposal to another app for the same event (a concert: a 켜켜이 memory and a 공연 record; a book: a 독서 record). Fill category, the resolved date, value+unit when an amount was given, and tags for notable details. ' + pendingNote('업적 라이브러리') + ' Identical proposals are de-duplicated.',
+    description: 'Propose ONE activity the user actually did, for their 업적 라이브러리 (a personal tracker that turns records — workouts, reading, study, saving, meditation, culture, chores, milestones — into achievements). Use only when the user says they did it, never for plans or wishes. One proposal per activity and day; several activities mean several proposals — except a workout session, which is one proposal with its exercises as entries. It may accompany a proposal to another app for the same event (a concert: a 켜켜이 memory and a 공연 record; a book: a 독서 record). Fill category, the resolved date, value+unit when an amount was given, and tags for notable details. ' + pendingNote('업적 라이브러리') + ' Identical proposals are de-duplicated.',
     inputSchema: activitySchema,
     annotations: WRITE,
   },
@@ -523,8 +547,10 @@ export function needsAppReview(destination, type, payload, refs) {
   if (destination === 'food' && type === 'meal') return !payload.eaten_at || !payload.verdict || !payload.reorder_intent;
   if (destination === 'achievement') {
     // The record (or achievement) must land in exactly one of the owner's categories; an achievement may have none.
-    const hits = (refs?.categories ?? []).filter((c) => c.label === payload.category).length;
-    return type === 'achievement_definition' && payload.category === undefined ? false : hits !== 1;
+    const exact = (name) => (refs?.categories ?? []).filter((c) => c.label === name).length === 1;
+    if (type === 'achievement_definition') return payload.category !== undefined && !exact(payload.category);
+    // A workout's exercise rows must land in exact categories too; the app asks otherwise.
+    return !exact(payload.category) || (payload.entries ?? []).some((e) => !exact(e.category));
   }
   // music finds the album on Spotify by its ID or a track ID; without either it must ask.
   if (destination === 'music') return !payload.spotify_album_id && !(payload.tracks ?? []).some((t) => t.spotify_track_id);

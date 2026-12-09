@@ -14,6 +14,25 @@
 - `tags`: 1–10 unique one-word keywords; achievements look for tags such as 남산, 대회, PB, 입사.
 - No photos, category IDs or achievement IDs from the assistant.
 
+### Workouts (optional fields)
+
+```json
+{ "category": "피트니스", "date": "2026-11-02", "value": 46, "unit": "분", "metrics": [{ "value": 216, "unit": "kcal" }],
+  "entries": [
+    { "category": "턱걸이", "label": "어시스트 머신", "metrics": [{ "value": 6, "unit": "회" }, { "value": 8, "unit": "회", "sets": 2 }] },
+    { "category": "벤치 프레스", "label": "인클라인 덤벨", "metrics": [{ "value": 8, "unit": "kg" }, { "value": 10, "unit": "회", "sets": 3 }] }
+  ] }
+```
+
+- `sets` (integer 2–999): how many sets of `value` ("10회 3세트"); needs `value`.
+- `metrics` (1–10): other amounts of the same record, each `{ value ≥ 0, unit (required, ≤20), sets? }` — a run's 40분 and 190bpm, a session's kcal.
+- `entries` (1–20): exercise rows of one session, each `{ category (≤60), label? (≤40, the variation), tags? (1–10), metrics? (1–10) }`.
+  A gym session is **one** proposal (피트니스 or 근력 운동, duration as `value`) with its exercises as entries, not one proposal per exercise.
+- The app counts a record once per achievement: the session's own value when it is in scope, otherwise its rows (sets multiplied);
+  a single-best goal ("턱걸이 10개 한 번에") takes the largest single amount, so 8회 × 2 is 8, not 16.
+- Auto-apply after a card approval needs the record's category **and every row's category** to be exactly one of the owner's.
+  The card shows the rows and keeps them through an edit; the owner changes them in the app.
+
 ## Flow
 
 1. Claude proposes; the candidate is pending in the hub.

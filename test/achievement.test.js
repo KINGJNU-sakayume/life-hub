@@ -133,3 +133,89 @@ test('propose_achievement stores a pending definition; the card approves with th
     assert.equal(bad.isError, true);
   } finally { db.close(); }
 });
+
+/* ---------- Workout records: sets, extra metrics and exercise rows (achievement app recordParts) ---------- */
+
+const SESSION = {
+  category: '피트니스', date: '2026-11-02', value: 46, unit: '분', tags: ['상체'], memo: '가상의 상체 운동',
+  metrics: [{ value: 216, unit: 'kcal' }],
+  entries: [
+    { category: '턱걸이', label: '어시스트 머신', metrics: [{ value: 6, unit: '회' }, { value: 8, unit: '회', sets: 2 }] },
+    { category: '벤치 프레스', label: '인클라인 덤벨', tags: ['덤벨'], metrics: [{ value: 8, unit: 'kg' }, { value: 10, unit: '회', sets: 3 }] },
+    { category: '플랭크', metrics: [{ value: 30, unit: '초', sets: 2 }] },
+  ],
+};
+
+test('activity_record: a workout session with sets, metrics and exercise rows', () => {
+  assert.ok(toAchievementCandidate(hub(SESSION)));
+  assert.ok(toAchievementCandidate(hub({ category: '푸시업', date: '2026-11-02', value: 10, unit: '회', sets: 3 })));
+  assert.ok(toAchievementCandidate(hub({ category: '러닝', date: '2026-11-02', value: 4.5, unit: 'km', metrics: [{ value: 40, unit: '분' }, { value: 190, unit: 'bpm' }] })));
+  const row = SESSION.entries[2];
+  for (const payload of [
+    { category: '푸시업', date: '2026-11-02', sets: 3 },
+    { category: '푸시업', date: '2026-11-02', value: 10, sets: 1 },
+    { category: '푸시업', date: '2026-11-02', value: 10, sets: 2.5 },
+    { ...SESSION, metrics: [] },
+    { ...SESSION, metrics: [{ value: 216 }] },
+    { ...SESSION, metrics: [{ value: -1, unit: 'kcal' }] },
+    { ...SESSION, metrics: [{ value: 216, unit: 'kcal', note: 'x' }] },
+    { ...SESSION, entries: [] },
+    { ...SESSION, entries: [{ label: '고블릿' }] },
+    { ...SESSION, entries: [{ ...row, categoryId: 'cat-plank' }] },
+    { ...SESSION, entries: [{ ...row, label: 'x'.repeat(41) }] },
+    { ...SESSION, entries: [{ ...row, tags: ['a', 'a'] }] },
+    { ...SESSION, entries: [{ ...row, metrics: [{ value: 30, unit: '초', sets: 1000 }] }] },
+    { ...SESSION, entries: Array.from({ length: 21 }, () => row) },
+  ]) assert.throws(() => toAchievementCandidate(hub(payload)), (e) => ADAPTER_ERROR.test(e.message), JSON.stringify(payload).slice(0, 120));
+});
+
+test('propose_activity_record takes a whole session; auto-apply needs every exercise category to match', async () => {
+  const { needsAppReview } = await import('../src/mcp/tools.js');
+  const db = new TestD1();
+  try {
+    const ok = await callTool('propose_activity_record', SESSION, ctx(db));
+    assert.equal(ok.isError, undefined, JSON.stringify(ok));
+    const row = await db.prepare('SELECT envelope_json FROM inbox').bind().first();
+    assert.deepEqual(JSON.parse(row.envelope_json).payload, SESSION);
+    const bad = await callTool('propose_activity_record', { ...SESSION, entries: [{ category: '플랭크', metrics: [{ value: 30 }] }] }, ctx(db));
+    assert.equal(bad.isError, true);
+  } finally { db.close(); }
+  const refs = (...names) => ({ categories: names.map((label, i) => ({ id: `c${i}`, label, group: '피트니스' })) });
+  assert.equal(needsAppReview('achievement', 'activity_record', SESSION, refs('피트니스', '턱걸이', '벤치 프레스', '플랭크')), false);
+  assert.equal(needsAppReview('achievement', 'activity_record', SESSION, refs('피트니스', '턱걸이', '벤치 프레스')), true, '플랭크 is not one of the owner\'s');
+});
+
+/** The achievement card body as the iframe runs it, with a minimal stand-in for the shared helpers. */
+async function achievementCard() {
+  const vm = await import('node:vm');
+  const { ACHIEVEMENT_CARD_HTML } = await import('../src/mcp/cards/achievement.js');
+  const sandbox = {};
+  sandbox.window = sandbox; // as in the iframe, where window.LH_PICK is also the global LH_PICK
+  vm.runInNewContext(/<script>([\s\S]*?)<\/script>/.exec(ACHIEVEMENT_CARD_HTML)[1], sandbox); // the picker and body; the runtime follows
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const h = {
+    esc, date: (d) => d ?? '', note: (t) => (t ? `<p class="note">${esc(t)}</p>` : ''),
+    facts: (rows) => rows.filter((r) => r[1]).map((r) => `<dt>${esc(r[0])}</dt><dd>${esc(r[1])}</dd>`).join(''),
+  };
+  return { B: sandbox.window.LH_BODY, h };
+}
+
+test('the achievement card shows a workout and keeps its rows through an edit', async () => {
+  const { B, h } = await achievementCard();
+  const c = { type: 'activity_record', status: 'pending', payload: SESSION, refs: { categories: [] } };
+  const html = B.view(c, h);
+  assert.match(html, /46분/);
+  assert.match(html, /216kcal/);
+  assert.match(html, /턱걸이 · 어시스트 머신<\/dt><dd>6회 · 8회 × 2/);
+  assert.match(html, /플랭크<\/dt><dd>30초 × 2/);
+  const form = { category: '피트니스', date: '2026-11-03', value: '50', unit: '분', tags: '상체, 등', memo: '' };
+  const out = B.read(form, c);
+  assert.deepEqual(out.entries, SESSION.entries);
+  assert.deepEqual(out.metrics, SESSION.metrics);
+  assert.equal(out.date, '2026-11-03');
+  assert.ok(toAchievementCandidate(hub(out)), 'an edited workout is still a valid candidate');
+  const withSets = { ...c, payload: { category: '푸시업', date: '2026-11-02', value: 10, unit: '회', sets: 3 } };
+  assert.match(B.view(withSets, h), /10회 × 3/);
+  assert.equal(B.read({ ...form, category: '푸시업' }, withSets).sets, 3);
+  assert.equal(B.read({ ...form, category: '푸시업', value: '', unit: '' }, withSets).sets, undefined, 'no value, no sets');
+});
