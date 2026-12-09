@@ -7,7 +7,7 @@
  *   POST /spotify/disconnect  owner password → forget the authorization and waiting plays
  * Every state-changing request needs the owner password, so no session cookie is involved.
  */
-import { escapeHtml, page, verifyOwnerPassword, ownerLoginConfigured } from '../auth/owner-login.js';
+import { escapeHtml, page, verifyOwnerPassword, ownerLoginConfigured, clientAddress } from '../auth/owner-login.js';
 import {
   linkSpotify, pollSpotify, spotifyClientId, spotifyConfigured, spotifyRedirectUri, spotifyStatus, unlinkSpotify,
   SpotifyError, SPOTIFY_ACCOUNTS, SPOTIFY_SCOPE,
@@ -45,7 +45,7 @@ async function checkPassword(request, env) {
   if (!/^application\/x-www-form-urlencoded/i.test(ct)) return { ok: false, notice: '잘못된 요청이에요.' };
   const text = await request.text();
   if (text.length > 4096) return { ok: false, notice: '잘못된 요청이에요.' };
-  const result = await verifyOwnerPassword(env.DB, env, new URLSearchParams(text).get('password') ?? '');
+  const result = await verifyOwnerPassword(env.DB, env, new URLSearchParams(text).get('password') ?? '', Date.now(), clientAddress(request));
   if (result.ok) return { ok: true };
   return { ok: false, notice: result.reason === 'locked' ? `시도가 너무 많아요. ${Math.ceil(result.retryAfterSeconds / 60)}분 뒤에 다시 해 주세요.` : '비밀번호가 맞지 않아요.' };
 }

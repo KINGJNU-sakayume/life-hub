@@ -9,10 +9,17 @@
  */
 import { profileFor, clientProfiles, isAllowedMcpCallback } from './clients.js';
 export const PASSWORD_MIN_LENGTH = 20;
+/** Attempts one client address may make per window. */
 export const MAX_ATTEMPTS_PER_WINDOW = 10;
+/**
+ * Attempts all addresses together may make per window. It only bounds a distributed guesser; it is
+ * high so that one address (or a few) cannot lock the owner out. A locked address stops adding to it.
+ */
+export const GLOBAL_MAX_ATTEMPTS_PER_WINDOW = 500;
 export const ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
 const OWNER_ID = /^[a-zA-Z0-9_-]{6,128}$/;
-const BUCKET = 'owner';
+const GLOBAL_BUCKET = 'owner';
+const ADDRESS_BUCKET_PREFIX = 'addr:';
 
 export const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -31,26 +38,90 @@ function constantTimeEqual(a, b) {
   return diff === 0;
 }
 
+/** The caller's address as Cloudflare reports it, or '' outside the Workers runtime. */
+export function clientAddress(request) {
+  return request?.headers?.get('CF-Connecting-IP') ?? '';
+}
+
+function ipv6Groups(ip) {
+  if (!/^[0-9a-f:.]+$/i.test(ip) || ip.split('::').length > 2) return null;
+  const [head, tail] = ip.split('::');
+  let groups = head ? head.split(':') : [];
+  if (tail !== undefined) {
+    const rest = tail ? tail.split(':') : [];
+    const fill = 8 - groups.length - rest.length - (rest.at(-1)?.includes('.') ? 1 : 0);
+    if (fill < 1) return null;
+    groups = [...groups, ...Array(fill).fill('0'), ...rest];
+  }
+  return groups;
+}
+
 /**
- * Count the attempt BEFORE comparing, atomically, so parallel guesses cannot exceed the limit.
- * Returns { ok: true } | { ok: false, reason: 'locked' | 'wrong', retryAfterSeconds? }.
+ * The part of an address that one client controls: an IPv4 address as is, an IPv6 address cut to its
+ * /48, since a single customer is usually given a /48 or /56 and rotating inside it costs nothing.
+ * IPv4-mapped IPv6 addresses count as their IPv4 address. Anything unreadable shares one bucket.
  */
-export async function verifyOwnerPassword(db, env, supplied, nowMs = Date.now()) {
-  const windowStart = nowMs - ATTEMPT_WINDOW_MS;
+const isIpv4 = (v) => /^\d{1,3}(\.\d{1,3}){3}$/.test(v) && v.split('.').every((n) => Number(n) <= 255);
+
+export function addressPrefix(ip) {
+  const value = typeof ip === 'string' ? ip.trim().toLowerCase() : '';
+  if (isIpv4(value)) return value;
+  const groups = ipv6Groups(value);
+  if (!groups) return 'unknown';
+  const last = groups.at(-1);
+  if (last?.includes('.')) {
+    return groups.length === 7 && groups.slice(0, 5).every((g) => /^0+$/.test(g)) && /^0*ffff$/.test(groups[5]) && isIpv4(last)
+      ? last : 'unknown';
+  }
+  if (groups.length !== 8 || !groups.every((g) => /^[0-9a-f]{1,4}$/.test(g))) return 'unknown';
+  return groups.slice(0, 3).map((g) => parseInt(g, 16).toString(16)).join(':') + '::/48';
+}
+
+/**
+ * The bucket name for an address. It is a keyed hash, so the table never holds an address: without
+ * the Worker secret, the 2^32 IPv4 addresses cannot be tried against it.
+ */
+async function addressBucket(env, ip) {
+  const keyBytes = await sha256('life-hub login throttle v1\u0000' + env.HUB_OWNER_PASSWORD);
+  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(addressPrefix(ip))));
+  return ADDRESS_BUCKET_PREFIX + btoa(String.fromCharCode(...mac.subarray(0, 16)))
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function countAttempt(db, bucket, nowMs, windowStart) {
   const row = await db.prepare(`INSERT INTO login_failures (bucket,failures,window_started_at) VALUES (?,1,?)
     ON CONFLICT(bucket) DO UPDATE SET
       failures = CASE WHEN window_started_at <= ? THEN 1 ELSE failures + 1 END,
       window_started_at = CASE WHEN window_started_at <= ? THEN excluded.window_started_at ELSE window_started_at END
-    RETURNING failures, window_started_at`).bind(BUCKET, nowMs, windowStart, windowStart).first();
+    RETURNING failures, window_started_at`).bind(bucket, nowMs, windowStart, windowStart).first();
   if (!row) throw new Error('Login throttle unavailable');
-  if (row.failures > MAX_ATTEMPTS_PER_WINDOW) {
-    const retryAfterSeconds = Math.max(1, Math.ceil((row.window_started_at + ATTEMPT_WINDOW_MS - nowMs) / 1000));
-    return { ok: false, reason: 'locked', retryAfterSeconds };
-  }
+  return row;
+}
+
+const lockedFor = (row, nowMs) => ({ ok: false, reason: 'locked',
+  retryAfterSeconds: Math.max(1, Math.ceil((row.window_started_at + ATTEMPT_WINDOW_MS - nowMs) / 1000)) });
+
+/**
+ * Count the attempt BEFORE comparing, atomically, so parallel guesses cannot exceed the limit.
+ * Two counters: one per client address (MAX_ATTEMPTS_PER_WINDOW), so a stranger who keeps guessing
+ * locks out only their own address and not the owner, and one for everyone (GLOBAL_MAX_ATTEMPTS_PER_WINDOW).
+ * Returns { ok: true } | { ok: false, reason: 'locked' | 'wrong', retryAfterSeconds? }.
+ */
+export async function verifyOwnerPassword(db, env, supplied, nowMs = Date.now(), address = '') {
+  const windowStart = nowMs - ATTEMPT_WINDOW_MS;
+  // Rows whose window has ended carry no information; dropping them keeps one row per recent address at most.
+  await db.prepare('DELETE FROM login_failures WHERE window_started_at <= ?').bind(windowStart).run();
+  const bucket = await addressBucket(env, address);
+  const own = await countAttempt(db, bucket, nowMs, windowStart);
+  if (own.failures > MAX_ATTEMPTS_PER_WINDOW) return lockedFor(own, nowMs);
+  const all = await countAttempt(db, GLOBAL_BUCKET, nowMs, windowStart);
+  if (all.failures > GLOBAL_MAX_ATTEMPTS_PER_WINDOW) return lockedFor(all, nowMs);
   const given = typeof supplied === 'string' && supplied.length <= 1024 ? supplied : '';
   const match = constantTimeEqual(await sha256(given), await sha256(env.HUB_OWNER_PASSWORD));
   if (!match) return { ok: false, reason: 'wrong' };
-  await db.prepare('DELETE FROM login_failures WHERE bucket=?').bind(BUCKET).run();
+  // Only this address starts over: the shared counter keeps counting down with its window.
+  await db.prepare('DELETE FROM login_failures WHERE bucket=?').bind(bucket).run();
   return { ok: true };
 }
 
@@ -163,7 +234,7 @@ export async function handleAuthorize(request, env, oauth, errors) {
       const denied = await oauth.denyConsent(request, handle);
       return new Response(null, { status: 302, headers: denied.headers });
     }
-    const check = await verifyOwnerPassword(env.DB, env, String(form.get('password') ?? ''));
+    const check = await verifyOwnerPassword(env.DB, env, String(form.get('password') ?? ''), Date.now(), clientAddress(request));
     if (check.reason === 'locked')
       return messagePage(429, '잠시 후 다시 시도하세요', '비밀번호 시도가 너무 많아요. 15분 뒤에 다시 연결해 주세요.', null,
         { 'Retry-After': String(check.retryAfterSeconds) });
