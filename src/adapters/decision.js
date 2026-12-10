@@ -14,7 +14,9 @@
 import { isObject, hasOnly, validDate, requiredText, optionalText, validateHubEnvelope } from '../core/candidates.js';
 
 const SOURCES = new Set(['chatgpt', 'claude', 'codex', 'manual']);
-export const DECISION_DOMAINS = Object.freeze(['politics', 'economy', 'climate', 'society', 'science_tech', 'stocks', 'real_estate', 'personal', 'other']);
+export const DECISION_DOMAINS = Object.freeze(['politics', 'economy', 'society', 'science_tech', 'sports', 'stocks', 'career', 'culture', 'health', 'personal', 'other']);
+/** Removed domains. Not offered any more, but older pending candidates may still carry them; the app maps climate to other and real_estate to economy. */
+export const DECISION_LEGACY_DOMAINS = Object.freeze(['climate', 'real_estate']);
 /** A percentage the user said: 0–100 with at most one decimal (the app stores 0–1). */
 export const validPercent = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 && Math.round(v * 10) === v * 10;
 
@@ -27,7 +29,7 @@ function validForecast(p) {
   return hasOnly(p, ['statement', 'resolve_by', 'resolution_criteria', 'probability', 'domain', 'resolution_source',
     'rationale', 'counter_arguments', 'tags', 'note']) &&
     requiredText(p.statement, 300) && validDate(p.resolve_by) && requiredText(p.resolution_criteria, 500) &&
-    validPercent(p.probability) && DECISION_DOMAINS.includes(p.domain) && optionalText(p.resolution_source, 300) &&
+    validPercent(p.probability) && (DECISION_DOMAINS.includes(p.domain) || DECISION_LEGACY_DOMAINS.includes(p.domain)) && optionalText(p.resolution_source, 300) &&
     optionalText(p.rationale, 1000) && optionalText(p.counter_arguments, 1000) && validTags(p.tags) && optionalText(p.note, 300);
 }
 

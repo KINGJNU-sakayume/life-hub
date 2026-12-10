@@ -21,7 +21,7 @@ the app's device sync document.
 
 - `probability` is the percentage **the user stated**, 0–100 with at most one decimal (the app stores 0–1). The tool
   descriptions forbid the model's own estimates.
-- `domain` is one of the app's nine: `politics economy climate society science_tech stocks real_estate personal other`.
+- `domain` is one of the app's eleven: `politics economy society science_tech sports stocks career culture health personal other`. The removed `climate` and `real_estate` are still accepted on older pending candidates (the app reads them as `other` and `economy`) but are not offered to the model.
 - `resolve_by` must be after today when proposed (the tool refuses otherwise); the app checks again when saving.
 - A revision names its forecast by statement (`forecast`), never by id. `reason` is required because the app requires
   one for every change; `date` is the day the user changed their mind.
