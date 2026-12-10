@@ -6,8 +6,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TestD1 } from '../scripts/node-test/d1.mjs';
-import { toDecisionCandidate, validPercent } from '../src/adapters/decision.js';
-import { callTool, forecastMatches, needsAppReview } from '../src/mcp/tools.js';
+import { DECISION_DOMAINS, DECISION_LEGACY_DOMAINS, toDecisionCandidate, validPercent } from '../src/adapters/decision.js';
+import { callTool, forecastMatches, needsAppReview, TOOLS } from '../src/mcp/tools.js';
 import { handleInboxRequest } from '../src/inbox/api.js';
 import { putDestinationRefs } from '../src/server/store.js';
 import { checkSyncDocument } from '../src/sync/checks.js';
@@ -22,11 +22,11 @@ const hub = (payload, type = 'forecast') => ({
 const ctx = (db, extra = {}) => ({ db, ownerId: 'demo-owner', now: () => NOW, scopes: ['hub:propose'], ...extra });
 const FORECAST = {
   statement: '가상 도시의 2027년 1분기 평균 기온이 평년보다 높다', resolve_by: '2027-04-30',
-  resolution_criteria: '가상 기상청 발표 1분기 평균이 평년값보다 높으면 yes', probability: 70, domain: 'climate',
+  resolution_criteria: '가상 기상청 발표 1분기 평균이 평년값보다 높으면 yes', probability: 70, domain: 'other',
 };
 const REVISION = { forecast: '가상 도시 기온', probability: 55.5, reason: '가상 장기 예보가 바뀌어서', date: '2026-11-02' };
 const OPEN = [
-  { id: 'f-1', label: '가상 도시의 2027년 1분기 평균 기온이 평년보다 높다', group: 'climate' },
+  { id: 'f-1', label: '가상 도시의 2027년 1분기 평균 기온이 평년보다 높다', group: 'other' },
   { id: 'f-2', label: '가상 리그에서 가상 팀이 우승한다', group: 'other' },
   { id: 'f-3', label: '가상 팀이 가상 컵에서 우승한다', group: 'other' },
 ];
@@ -40,9 +40,22 @@ test('forecast contract: what the user stated, a checkable claim, a percentage w
   for (const payload of [
     { ...FORECAST, statement: '' }, { ...FORECAST, statement: undefined }, { ...FORECAST, resolve_by: '2027-02-30' },
     { ...FORECAST, resolution_criteria: ' ' }, { ...FORECAST, probability: 101 }, { ...FORECAST, probability: -1 },
-    { ...FORECAST, probability: '70' }, { ...FORECAST, probability: 12.34 }, { ...FORECAST, domain: 'sports' },
+    { ...FORECAST, probability: '70' }, { ...FORECAST, probability: 12.34 }, { ...FORECAST, domain: 'astrology' },
     { ...FORECAST, id: 'abc' }, { ...FORECAST, tags: [] }, { ...FORECAST, tags: ['a', 'a'] }, { ...FORECAST, tags: ['1', '2', '3', '4', '5', '6'] },
   ]) assert.throws(() => toDecisionCandidate(hub(payload)), (e) => ADAPTER_ERROR.test(e.message), JSON.stringify(payload));
+});
+
+test('domains: the eleven current ones are offered; removed ones are still read on older candidates', () => {
+  assert.equal(DECISION_DOMAINS.length, 11);
+  for (const domain of DECISION_DOMAINS) assert.ok(toDecisionCandidate(hub({ ...FORECAST, domain })), domain);
+  for (const domain of ['sports', 'career', 'culture', 'health']) assert.ok(DECISION_DOMAINS.includes(domain), domain);
+  for (const domain of DECISION_LEGACY_DOMAINS) {
+    assert.equal(DECISION_DOMAINS.includes(domain), false, domain);
+    assert.ok(toDecisionCandidate(hub({ ...FORECAST, domain })), domain);
+  }
+  // what the model may pick is exactly the current list: no removed domain, no missing one
+  const tool = TOOLS.find((t) => t.name === 'propose_forecast');
+  assert.deepEqual([...tool.inputSchema.properties.domain.enum], [...DECISION_DOMAINS]);
 });
 
 test('forecast_revision contract: a statement as said, never an id, a reason and a day', () => {

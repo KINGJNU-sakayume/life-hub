@@ -12,7 +12,7 @@ const CSS = `.big{font-size:40px;font-weight:700;line-height:1.1;margin:4px 0 0;
 
 const BODY = String.raw`
 window.LH_BODY=(function(){
-var D=[['politics','정치'],['economy','경제'],['climate','기후'],['society','사회'],['science_tech','과학·기술'],['stocks','주식'],['real_estate','부동산'],['personal','개인'],['other','기타']];
+var D=[['politics','정치'],['economy','경제'],['society','사회'],['science_tech','과학·기술'],['sports','스포츠'],['stocks','주식'],['career','진로'],['culture','문화'],['health','건강'],['personal','개인'],['other','기타'],['climate','기타'],['real_estate','경제']];
 var dn=function(v){for(var i=0;i<D.length;i++)if(D[i][0]===v)return D[i][1];return v||'';};
 var open=function(c){return (c.refs&&c.refs.forecasts)||[];};
 var norm=function(s){return String(s||'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');};

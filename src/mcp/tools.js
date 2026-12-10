@@ -251,7 +251,7 @@ const mediaSchema = {
     note: { type: 'string', minLength: 1, maxLength: 300, description: 'Short note in the user\'s words.' },
   },
 };
-const DOMAIN_RULE = 'Field of the claim: politics, economy (rates, prices, jobs), climate, society, science_tech, stocks, real_estate, personal (the user\'s own life, study, work, health), other.';
+const DOMAIN_RULE = 'Field of the claim: politics, economy (rates, prices, employment statistics, housing), society, science_tech, sports (matches, leagues, tournaments), stocks, career (study, grades, exams, certificates, jobs), culture (film, music, games, performances, awards), health (exercise volume, weight, sleep, diet), personal (the user\'s own life that fits none of the above), other (weather and anything else).';
 const forecastSchema = {
   type: 'object',
   additionalProperties: false,
@@ -261,7 +261,7 @@ const forecastSchema = {
     resolve_by: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'Deadline by which it will be judged (YYYY-MM-DD), after today. ' + DATE_RULE },
     resolution_criteria: { type: 'string', minLength: 1, maxLength: 500, description: 'How it will be judged yes or no, objectively (what counts, which data). If the user gave none and the claim is vague, ask them before proposing.' },
     probability: { type: 'number', minimum: 0, maximum: 100, description: 'The probability in percent THE USER stated ("70%" → 70), at most one decimal. Never your own estimate; if they gave none, ask.' },
-    domain: { type: 'string', enum: ['politics', 'economy', 'climate', 'society', 'science_tech', 'stocks', 'real_estate', 'personal', 'other'], description: DOMAIN_RULE },
+    domain: { type: 'string', enum: ['politics', 'economy', 'society', 'science_tech', 'sports', 'stocks', 'career', 'culture', 'health', 'personal', 'other'], description: DOMAIN_RULE },
     resolution_source: { type: 'string', minLength: 1, maxLength: 300, description: 'Where the result will be checked (a site, an agency, a statistic), only if the user said it or it is obvious from the criteria.' },
     rationale: { type: 'string', minLength: 1, maxLength: 1000, description: 'The user\'s reasons, in their words. Never add your own.' },
     counter_arguments: { type: 'string', minLength: 1, maxLength: 1000, description: 'Reasons against that the user mentioned.' },
