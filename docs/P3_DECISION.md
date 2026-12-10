@@ -51,9 +51,10 @@ checks (setting 「Claude에서 승인된 제안 자동 반영」, default on).
 ## Device sync
 
 One document at `/decision/v1/sync` (`{ app: 'decision', version: 1, exportedAt, db, tombstones }`, shape check in
-`src/sync/checks.js`): `db` is the app's real-workspace `DecisionDB`; `tombstones` mark deleted drafts, retrospectives
-and lessons for 180 days. The app merges with its import merge (`planImport`), which refuses anything that would change
-a locked forecast or decision. The demo workspace never syncs. The app keeps the document under 900 KiB (Workers CPU
+`src/sync/checks.js`): `db` is the app's real-workspace `DecisionDB`. Deletions travel in the journal's own audit log
+(`decision.deleted`, `retrospective.deleted`, `retro.lesson_removed` events merge as a union by id and the app removes
+what they name), so `tombstones` stays an empty array. The app merges with its import merge (`planImport`), which
+refuses anything that would change a locked forecast or decision. The demo workspace never syncs. The app keeps the document under 900 KiB (Workers CPU
 time, P6 section 9).
 
 ## Setup
