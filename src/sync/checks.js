@@ -17,6 +17,9 @@ const CHECKS = Object.freeze({
   // 책장's catalogue additions, a named document (docs/P3_LETTERBOOKXD_BOOK_ENTRY.md section 5.2). Its inside belongs to
   // the app; this only keeps the reading-log document out of its place (no `logs`) and vice versa (no `logs` array).
   'letterbookxd:catalog': (d) => d.app === 'letterbookxd' && d.doc === 'catalog' && d.version === 1 && !Object.hasOwn(d, 'logs'),
+  // Decision's journal (docs/P3_DECISION.md): the app's own DecisionDB plus deletion markers.
+  decision: (d) => d.app === 'decision' && d.version === 1 && isObject(d.db) &&
+    (d.tombstones === undefined || Array.isArray(d.tombstones)),
   elosorter: (d) => d.version === 2 && Array.isArray(d.tracks),
   // Life Board's layout (docs/P7_BOARD.md section 6.3). Not a destination; served by the board handler.
   board: (d) => d.app === 'board' && d.version === 1 && isObject(d.layout) && (d.memos === undefined || Array.isArray(d.memos)),

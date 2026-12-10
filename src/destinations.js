@@ -42,6 +42,7 @@ import { toSubCandidate } from './adapters/sub.js';
 import { toAnimanCandidate } from './adapters/animan.js';
 import { toDiaryrouletteCandidate } from './adapters/diaryroulette.js';
 import { toBoardCandidate } from './adapters/board.js';
+import { toDecisionCandidate } from './adapters/decision.js';
 
 export const DESTINATIONS = Object.freeze([
   {
@@ -131,6 +132,17 @@ export const DESTINATIONS = Object.freeze([
     // The mission list and today's state (resting missions, a mission already drawn today) the app shares.
     refKinds: ['missions', 'state'],
     grants: 'Life Hub 수신함의 <strong>오늘의 미션 후보를 가져오고</strong>, 미션 목록과 오늘 상태(쉬는 미션·오늘 뽑은 미션)를 공유하고, 일기 룰렛에서 정한 결과를 돌려보낼 수 있어요. 일기 내용은 보내지 않아요.',
+  },
+  {
+    id: 'decision', app: 'Decision', role: 'decision', path: '/decision', scope: 'decision:inbox',
+    redirectVar: 'HUB_DECISION_REDIRECT_URI', localRedirectVar: 'HUB_DECISION_LOCAL_REDIRECT_URI', types: ['forecast', 'forecast_revision'], adapter: toDecisionCandidate, label: 'decision',
+    // Forecast card; the app saves `approved` forecasts and revisions after its own lock and deadline checks.
+    card: { approve: true },
+    // The open forecasts (id, statement cut to 80, domain) so a revision can name its forecast; no probabilities.
+    refKinds: ['forecasts'],
+    // The whole decision journal syncs as one document (docs/P3_DECISION.md).
+    sync: { scope: 'decision:sync' },
+    grants: 'Life Hub 수신함의 <strong>예측·확률 수정 후보를 가져오고</strong>, 진행 중인 예측 목록(명제·분야)을 공유하고, 기록 전체를 다른 기기와 <strong>동기화</strong>하고, Decision에서 승인하거나 거절한 결과를 돌려보낼 수 있어요.',
   },
   {
     // Sync-only: no inbox, candidates or card. The session lives on this Hub's private database.
