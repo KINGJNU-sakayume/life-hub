@@ -7,7 +7,7 @@
 | 무엇 | 진짜(기준) | 나머지는 |
 |---|---|---|
 | 모든 앱의 **코드** | GitHub `main` | 윈도우 폴더는 복사본. 고칠 일은 Claude(클라우드)가 GitHub에 올리고, 윈도우는 `git pull`만 |
-| 9개 앱의 **기록** (music 제외) | 윈도우 브라우저의 `https://kingjnu-sakayume.github.io/<앱>/` | `127.0.0.1`·`localhost`로는 열지 않음(개발할 때만). 주소가 다르면 브라우저 저장소도 달라서, 같은 앱이 두 개로 갈라짐 |
+| 10개 앱의 **기록** (music 제외) | 윈도우 브라우저의 `https://kingjnu-sakayume.github.io/<앱>/` | `127.0.0.1`·`localhost`로는 열지 않음(개발할 때만). 주소가 다르면 브라우저 저장소도 달라서, 같은 앱이 두 개로 갈라짐 |
 | **music** 기록·자산 | 윈도우 `http://127.0.0.1:5173/` + 저장소의 `lyrics-local/`·`art-wide/`(git 제외) | music Pages 배포는 하지 않음 |
 | **Life Board** | `https://kingjnu-sakayume.github.io/board/` | music 타일도 Hub를 거쳐 오므로 Pages 보드에 그대로 나옴 |
 
@@ -25,6 +25,7 @@
 | 역 도장깨기 | https://kingjnu-sakayume.github.io/sub/ |
 | AniMan | https://kingjnu-sakayume.github.io/animan/ |
 | 일기 룰렛 | https://kingjnu-sakayume.github.io/diaryroulette/ |
+| Decision | https://kingjnu-sakayume.github.io/decision/ |
 | ELO Sorter | https://kingjnu-sakayume.github.io/elosorter/ |
 | music | http://127.0.0.1:5173/ (`music-실행.bat`) |
 

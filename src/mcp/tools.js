@@ -251,6 +251,36 @@ const mediaSchema = {
     note: { type: 'string', minLength: 1, maxLength: 300, description: 'Short note in the user\'s words.' },
   },
 };
+const DOMAIN_RULE = 'Field of the claim: politics, economy (rates, prices, jobs), climate, society, science_tech, stocks, real_estate, personal (the user\'s own life, study, work, health), other.';
+const forecastSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['statement', 'resolve_by', 'resolution_criteria', 'probability', 'domain'],
+  properties: {
+    statement: { type: 'string', minLength: 1, maxLength: 300, description: 'The claim as one checkable sentence in the user\'s words, e.g. "2027년 3월 말까지 한국은행이 기준금리를 인하한다".' },
+    resolve_by: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'Deadline by which it will be judged (YYYY-MM-DD), after today. ' + DATE_RULE },
+    resolution_criteria: { type: 'string', minLength: 1, maxLength: 500, description: 'How it will be judged yes or no, objectively (what counts, which data). If the user gave none and the claim is vague, ask them before proposing.' },
+    probability: { type: 'number', minimum: 0, maximum: 100, description: 'The probability in percent THE USER stated ("70%" → 70), at most one decimal. Never your own estimate; if they gave none, ask.' },
+    domain: { type: 'string', enum: ['politics', 'economy', 'climate', 'society', 'science_tech', 'stocks', 'real_estate', 'personal', 'other'], description: DOMAIN_RULE },
+    resolution_source: { type: 'string', minLength: 1, maxLength: 300, description: 'Where the result will be checked (a site, an agency, a statistic), only if the user said it or it is obvious from the criteria.' },
+    rationale: { type: 'string', minLength: 1, maxLength: 1000, description: 'The user\'s reasons, in their words. Never add your own.' },
+    counter_arguments: { type: 'string', minLength: 1, maxLength: 1000, description: 'Reasons against that the user mentioned.' },
+    tags: { type: 'array', minItems: 1, maxItems: 5, uniqueItems: true, items: { type: 'string', minLength: 1, maxLength: 30 }, description: 'Short keywords without "#".' },
+    note: { type: 'string', minLength: 1, maxLength: 300, description: 'Short note for the owner while reviewing.' },
+  },
+};
+const forecastRevisionSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['forecast', 'probability', 'reason', 'date'],
+  properties: {
+    forecast: { type: 'string', minLength: 1, maxLength: 300, description: 'Which existing forecast, by its statement or the words the user used for it ("금리 인하 예측"). Decision matches it against its open forecasts; never invent an ID.' },
+    probability: { type: 'number', minimum: 0, maximum: 100, description: 'The new probability in percent THE USER stated, at most one decimal. Never your own estimate.' },
+    reason: { type: 'string', minLength: 1, maxLength: 500, description: 'Why the user changed it, in their words (the app requires a reason for every change).' },
+    date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'Day the user changed their mind (YYYY-MM-DD), normally today. ' + DATE_RULE },
+    note: { type: 'string', minLength: 1, maxLength: 300, description: 'Short note for the owner while reviewing.' },
+  },
+};
 const reviewSchema = {
   type: 'object', additionalProperties: false, required: [],
   properties: { candidate_id: { type: 'string', pattern: '^[0-9a-f-]{36}$', description: 'A specific album returned by an earlier review_listening call; omit for the next one.' } },
@@ -371,6 +401,20 @@ export const TOOLS = Object.freeze([
     annotations: WRITE,
   },
   {
+    name: 'propose_forecast',
+    title: 'Propose a forecast for Decision',
+    description: 'Propose ONE new probability forecast for the user\'s Decision journal (it checks forecasts against what happens and scores calibration) when the user asks to record a prediction ("내년 3월까지 금리 인하 70%로 예측해 둬"). Use only a probability the user stated themselves; never estimate one, never turn a plan or a fact into a forecast. A forecast is locked once saved, so the statement, deadline and criteria must be checkable: if the deadline or how it will be judged is unclear, ask first. Not for changing an existing forecast (use propose_forecast_revision). ' + pendingNote('Decision') + ' Identical proposals are de-duplicated.',
+    inputSchema: forecastSchema,
+    annotations: WRITE,
+  },
+  {
+    name: 'propose_forecast_revision',
+    title: 'Propose a probability change for Decision',
+    description: 'Propose ONE new probability for a forecast already in the user\'s Decision journal, when the user says they changed their mind ("금리 인하 예측 50%로 내릴래, 물가가 다시 올라서"). Name the forecast as the user did; Decision finds it among its open forecasts. Use only the probability and reason the user gave. Not for new forecasts, and not for results (Decision judges those in the app). ' + pendingNote('Decision') + ' Identical proposals are de-duplicated.',
+    inputSchema: forecastRevisionSchema,
+    annotations: WRITE,
+  },
+  {
     name: 'propose_memory',
     title: 'Propose a memory for 켜켜이',
     description: 'Propose a personal memory for the user\'s 켜켜이 archive (places and times they lived through). Use when the user shares a memory and wants it kept, or asks you to record it; if that is unclear, ask first. Fill the form the way the user would: a short title, the memo, time_text and place_text in their words, plus your resolution of the date (year/month/day) and of the place (region_hint), and the artist/song when music is involved. Emotions only if expressed. A memory does NOT record a visit to its place. ' + pendingNote('켜켜이') + ' Identical proposals are de-duplicated.',
@@ -430,6 +474,7 @@ const PROPOSE_DESTINATION = Object.freeze({
   propose_food_meal: 'food', propose_food_wish: 'food', propose_album_listening: 'music', review_listening: 'music', propose_activity_record: 'achievement', propose_achievement: 'achievement',
   propose_reading_record: 'letterbookxd', propose_book_entry: 'letterbookxd', propose_station_visit: 'sub', propose_station_draw: 'sub', propose_media_progress: 'animan',
   propose_memory: 'kyeokyeoi', propose_region_visit: 'kyeokyeoi', propose_daily_mission: 'diaryroulette', propose_board_memo: 'board',
+  propose_forecast: 'decision', propose_forecast_revision: 'decision',
 });
 const CLAUDE_ONLY = new Set(['propose_board_memo', 'propose_book_entry']);
 /** Cards are a Claude feature for now; the card may approve only with an explicit hub:approve grant. */
@@ -496,6 +541,20 @@ export function seriesMatches(title, series) {
 }
 
 /**
+ * Decision's open forecasts a revision names (the app's matchForecast): NFKC, lower case, letters and digits. Exact
+ * statements win; otherwise a phrase of at least 4 letters inside a statement, or a long statement (the refs label is
+ * cut to 80) at the start of what was said.
+ */
+export function forecastMatches(text, forecasts) {
+  const wanted = normTitle(text ?? '');
+  if (!wanted) return [];
+  const list = (forecasts ?? []).map((f) => ({ f, n: normTitle(f.label) })).filter((x) => x.n);
+  const exact = list.filter((x) => x.n === wanted);
+  if (exact.length) return exact.map((x) => x.f);
+  return list.filter((x) => (wanted.length >= 4 && x.n.includes(wanted)) || (x.n.length >= 20 && wanted.startsWith(x.n))).map((x) => x.f);
+}
+
+/**
  * Whether 책장 can record a proposed book as is, like its findWorks/publishersOf/volumesOf: the title (and the
  * author when given) means exactly one work, and that work has one publisher (or the named one) and one volume
  * (or the named one) there.
@@ -555,6 +614,8 @@ export function needsAppReview(destination, type, payload, refs) {
   // music finds the album on Spotify by its ID or a track ID; without either it must ask.
   if (destination === 'music') return !payload.spotify_album_id && !(payload.tracks ?? []).some((t) => t.spotify_track_id);
   if (destination === 'animan') return seriesMatches(payload.title, refs?.series).length !== 1;
+  // Decision appends a revision only to the one open forecast it means; a new forecast it checks itself (deadline).
+  if (destination === 'decision' && type === 'forecast_revision') return forecastMatches(payload.forecast, refs?.forecasts).length !== 1;
   // A book entry the catalogue may already have is merged or not by the owner in 책장; anything else 책장 decides
   // itself from the bibliographic lookup the Hub cannot see (docs/P3_LETTERBOOKXD_BOOK_ENTRY.md section 4.4).
   if (destination === 'letterbookxd' && type === 'book_entry') return sameWorks(payload.work, refs).length > 0;
@@ -914,6 +975,13 @@ export async function callTool(name, args, context) {
       outcome = await propose(context, 'sub', 'station_visit', pick(args, stationSchema));
     } else if (name === 'propose_media_progress') {
       outcome = await propose(context, 'animan', 'media_progress', pick(args, mediaSchema));
+    } else if (name === 'propose_forecast') {
+      const p = pick(args, forecastSchema);
+      if (p.resolve_by <= new Date(context.now()).toISOString().slice(0, 10))
+        throw new ToolInputError('resolve_by must be after today: Decision does not accept a forecast whose deadline has passed.');
+      outcome = await propose(context, 'decision', 'forecast', p);
+    } else if (name === 'propose_forecast_revision') {
+      outcome = await propose(context, 'decision', 'forecast_revision', pick(args, forecastRevisionSchema));
     } else if (name === 'propose_memory') {
       outcome = await propose(context, 'kyeokyeoi', 'memory', pick(args, memorySchema));
     } else if (name === 'propose_region_visit') {

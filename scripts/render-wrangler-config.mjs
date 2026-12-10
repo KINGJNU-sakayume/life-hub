@@ -89,6 +89,12 @@ export const FIELDS = Object.freeze([
     hint: 'empty, or 일기 룰렛 (Diaryroulette)\'s Life Hub callback URL such as https://<user>.github.io/diaryroulette/ (no query or fragment)',
   },
   {
+    env: 'HUB_DECISION_REDIRECT_URI', placeholder: 'REPLACE_WITH_YOUR_DECISION_REDIRECT_URI', optional: true,
+    valid: /^https:\/\/[a-z0-9.-]+(?::\d{1,5})?\/[A-Za-z0-9._~\/-]*$/,
+    normalize: (v) => v.trim(),
+    hint: 'empty, or Decision\'s Life Hub callback URL such as https://<user>.github.io/decision/lifehub/ (no query or fragment)',
+  },
+  {
     env: 'HUB_ELOSORTER_REDIRECT_URI', placeholder: 'REPLACE_WITH_YOUR_ELOSORTER_REDIRECT_URI', optional: true,
     valid: /^https:\/\/[a-z0-9.-]+(?::\d{1,5})?\/[A-Za-z0-9._~\/-]*$/,
     normalize: (v) => v.trim(),
@@ -138,6 +144,12 @@ export const FIELDS = Object.freeze([
   },
   {
     env: 'HUB_DIARYROULETTE_LOCAL_REDIRECT_URI', placeholder: 'REPLACE_WITH_YOUR_DIARYROULETTE_LOCAL_REDIRECT_URI', optional: true,
+    valid: /^http:\/\/127\.0\.0\.1:\d{1,5}\/[A-Za-z0-9._~\/-]*$/,
+    normalize: (v) => v.trim(),
+    hint: 'empty, or the Life Hub callback of this app run on your computer, such as http://127.0.0.1:8080/lifehub/',
+  },
+  {
+    env: 'HUB_DECISION_LOCAL_REDIRECT_URI', placeholder: 'REPLACE_WITH_YOUR_DECISION_LOCAL_REDIRECT_URI', optional: true,
     valid: /^http:\/\/127\.0\.0\.1:\d{1,5}\/[A-Za-z0-9._~\/-]*$/,
     normalize: (v) => v.trim(),
     hint: 'empty, or the Life Hub callback of this app run on your computer, such as http://127.0.0.1:8080/lifehub/',

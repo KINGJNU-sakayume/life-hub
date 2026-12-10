@@ -8,6 +8,8 @@
 > - Stage 2, **animan**: sync client merged 2026-11-03 (animan PR #5).
 > - Stage 3, **letterbookxd**: sync merged 2026-11-04 (letterbookxd PR #16).
 > - Stage 4, **elosorter**: Life Hub sync merged 2026-11-04 (elosorter PR #26).
+> - **decision** (later, 2026-12): one document with the app's `DecisionDB` and tombstones, merged with its import
+>   merge (docs/P3_DECISION.md).
 > - Stage 5, **retiring Supabase** for elosorter: the Supabase cloud backup code was removed from elosorter on
 >   2026-11-04 (elosorter PR #27). Removing the `anon read/write` policy on the Supabase side is not visible in a
 >   repository: 앱 저장소에 구현됨, 날짜 미기록.

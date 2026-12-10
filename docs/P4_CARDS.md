@@ -84,6 +84,7 @@ no KV/R2. Card HTML is served from the Worker bundle.
 | 5 (done) | 역 도장깨기: draw card (from the shared pool) + visit card (stamp), per-kind refs limits (`P3_SUB.md`); R2 photo hand-off stays a separate step. |
 | 6 (done) | AniMan progress card (`P3_ANIMAN.md`); 책장 reading card with works/editions refs (`P3_LETTERBOOKXD.md`). |
 | 7 (done) | music (then potcast): track-level album card; `review_listening` shows Spotify-collected albums as cards (`P3_MUSIC.md`). |
+| 8 | Decision: forecast and probability-change card, open forecasts from refs, a revision must mean exactly one open forecast (`P3_DECISION.md`). |
 
 ## After deploying stage 1
 
