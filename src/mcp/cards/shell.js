@@ -103,7 +103,7 @@ function footer(){var c=S.card,a=esc(c.app),dis=S.busy?' disabled':'';
   if(S.mode==='pre')return '<div class="foot">'+bt('link','cancel','취소')+bt('link','later',esc(S.pre.later))+GROW+bt('btn pri','edit','수정')+'</div>';
   if(S.mode==='confirm')return '<div class="confirm" role="alertdialog" aria-label="거절 확인"><p>거절할까요? '+a+'에 저장되지 않아요.</p>'+bt('link','cancel','취소')+bt('btn danger','reject','거절하기')+'</div>';
   if(B.foot){var own=B.foot(c,H);if(own!=null)return own;}
-  if(c.status==='approved')return fl((c.needs_app_review?'승인했어요. '+a+'를 열면 한 번 더 확인해요. ':'다음에 '+a+'를 열면 자동으로 저장돼요. ')+appLink());
+  if(c.status==='approved')return fl((c.needs_app_review?'승인했어요. '+a+'를 열면 한 번 더 확인해요. ':'승인했어요. 다음에 '+a+'를 열면 저장을 시도해요. ')+appLink());
   if(c.status==='confirmed')return fl(a+'에 저장했어요.');
   if(c.status==='rejected')return fl(a+'에 저장되지 않아요.');
   if(S.error==='expired'||!S.ticket||c.approve==='scope')return fl('지금은 '+appLink(a+'에서 검토')+'할 수 있어요.');
@@ -149,6 +149,17 @@ function settle(name,live){var want=name==='card_approve'?'approved':'rejected';
     if(!S.error){if(S.card.status===want||S.card.status==='confirmed'){finish(name,live);return;}S.error='다른 곳에서 먼저 바뀌었어요. 최신 내용으로 바꿨으니 다시 확인해 주세요.';}
     S.live='';render();},
     function(){S.busy=false;S.error='conflict';S.live='';render();});}
+// Keep the live form (including bound pickers and chip selections) on local validation errors.
+function showEditError(form,message){
+  var alert=root.querySelector('#edit-error');
+  if(!alert){
+    alert=document.createElement('p');alert.id='edit-error';alert.className='callout c-err';
+    alert.setAttribute('role','alert');alert.tabIndex=-1;form.after(alert);
+  }
+  alert.textContent=message;
+  if(B.focusError)B.focusError(form,alert);
+  else alert.focus();
+}
 root.addEventListener('click',function(e){
   var chip=e.target.closest('.chip');
   if(chip){var g=chip.parentNode,on=chip.getAttribute('aria-pressed')==='true';
@@ -168,14 +179,15 @@ root.addEventListener('click',function(e){
     f.querySelectorAll('input[name],textarea[name]').forEach(function(x){v[x.name]=x.value.trim();});
     f.querySelectorAll('[data-chips]').forEach(function(g){var on=g.querySelectorAll('[aria-pressed=true]');
       v[g.dataset.chips]=g.dataset.multi?[].map.call(on,function(x){return x.dataset.value;}):(on[0]?on[0].dataset.value:'');});
-    var payload=B.read(v,S.card);if(typeof payload==='string'){S.error=payload;render();return;}
+    var payload=B.read(v,S.card);if(typeof payload==='string'){showEditError(f,payload);return;}
     S.mode='view';act('card_edit',{revision:S.card.revision,payload:payload},'수정했어요.');}
 });
 var ready=false, queued=null;
 function answer(id,result,error){post(error?{jsonrpc:'2.0',id:id,error:error}:{jsonrpc:'2.0',id:id,result:result});}
 function onToolResult(params){take(params);render();
   // A card re-drawn from conversation history shows the proposal-time state; load the current one quietly.
-  if(S.ticket&&S.card&&!S.synced){S.synced=true;request('tools/call',{name:'card_refresh',arguments:{candidate_id:S.card.candidate_id,ticket:S.ticket}}).then(function(r){
+  if(S.ticket&&S.card&&!S.synced){var original=S.card;S.synced=true;request('tools/call',{name:'card_refresh',arguments:{candidate_id:S.card.candidate_id,ticket:S.ticket}}).then(function(r){
+    if(S.card!==original||S.mode!=='view'||S.busy)return;
     if(r&&!r.isError){take(r);render();}else if(r&&r.structuredContent&&r.structuredContent.error==='expired'){S.error='expired';render();}},function(){});}}
 window.addEventListener('message',function(e){
   if(e.source!==window.parent)return;var m=e.data;if(!m||m.jsonrpc!=='2.0')return;
