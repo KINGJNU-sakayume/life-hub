@@ -6,6 +6,15 @@ Life Hub is a private-first routing project for personal websites. ChatGPT/Claud
 
 > **Public repo:** Source code, documentation, and **fictional fixtures only**. Do not commit real personal records, diaries, chat transcripts, photos, token values, database files, or backups.
 
+## 시작 안내 · Quick start
+
+대화에서 제안한 기록은 소유자가 검토합니다. 승인 후 대상 앱이 저장하고 영수증을 보내야 저장이 확인됩니다. 타일은 별도 Life Board에서 봅니다.
+
+A chat proposal awaits owner review. Approval permits the destination app to save it. Only a verified receipt confirms the write. Life Board displays shared tiles separately.
+
+- 관련 파일 · Explore — [`src/destinations.js`](src/destinations.js)
+- 검증 · Check — `npm ci && npm run check`
+
 ## Status
 
 - **P0:** storage-independent validated candidate core, [PALATE](https://github.com/KINGJNU-sakayume/food) v1 adapter, and synthetic tests.
