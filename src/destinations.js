@@ -22,6 +22,11 @@
  * Every app may also publish its board tiles (docs/P7_BOARD.md) at `<path>/v1/board` with the scope
  * `<id>:board` (boardScope below), granted with the app's other scopes.
  *
+ * `cardOnly: true` marks an app without a review screen or web page (the workout phone app): its candidates are decided only
+ * in Claude cards, so cards never link to it.
+ *
+ * `boardTiles: false` marks an app that never uploads board tiles, so it is never granted that scope.
+ *
  * `boardClient: true` marks Life Board itself (P7 B4): it is a destination for `memo` candidates (approved in Claude
  * cards only) with a sync document for its layout, and it reads every app's tiles (`board:read`, /board/v1/tiles).
  * It never uploads tiles of its own, so it has no `board:board` scope. Its base scope is `board:read`, so grants from
@@ -43,6 +48,7 @@ import { toAnimanCandidate } from './adapters/animan.js';
 import { toDiaryrouletteCandidate } from './adapters/diaryroulette.js';
 import { toBoardCandidate } from './adapters/board.js';
 import { toDecisionCandidate } from './adapters/decision.js';
+import { toWorkoutCandidate } from './adapters/workout.js';
 
 export const DESTINATIONS = Object.freeze([
   {
@@ -145,6 +151,15 @@ export const DESTINATIONS = Object.freeze([
     grants: 'Life Hub 수신함의 <strong>예측·확률 수정 후보를 가져오고</strong>, 진행 중인 예측 목록(명제·분야)을 공유하고, 기록 전체를 다른 기기와 <strong>동기화</strong>하고, Decision에서 승인하거나 거절한 결과를 돌려보낼 수 있어요.',
   },
   {
+    id: 'workout', app: 'workout', role: 'workout', path: '/workout', scope: 'workout:inbox',
+    redirectVar: 'HUB_WORKOUT_REDIRECT_URI', types: ['workout_plan'], adapter: toWorkoutCandidate, label: 'workout',
+    // An iPhone app (docs/P3_WORKOUT.md): plans are approved only in Claude cards; the app applies `approved` ones.
+    card: { approve: true }, cardOnly: true, boardTiles: false,
+    // The last 8 weeks of workouts and the routines, which Claude may read with its own scope (`workout:read`).
+    sync: { scope: 'workout:sync' },
+    grants: '최근 8주 <strong>운동 기록·메모·루틴 요약을 보관</strong>하고, Claude 대화 카드에서 <strong>승인한 운동 계획을 가져오고</strong>, 적용한 결과를 돌려보낼 수 있어요.',
+  },
+  {
     // Sync-only: no inbox, candidates or card. The session lives on this Hub's private database.
     id: 'elosorter', app: 'ELO Sorter', role: 'elosorter', path: '/elosorter',
     redirectVar: 'HUB_ELOSORTER_REDIRECT_URI', localRedirectVar: 'HUB_ELOSORTER_LOCAL_REDIRECT_URI', label: 'elosorter',
@@ -171,7 +186,7 @@ export const syncDocs = (destination) => Object.entries(destination.sync?.docs ?
 }));
 
 /** The OAuth scope with which an app uploads its board manifest (docs/P7_BOARD.md section 5). */
-export const boardScope = (destination) => (destination.boardClient ? null : `${destination.id}:board`);
+export const boardScope = (destination) => (destination.boardClient || destination.boardTiles === false ? null : `${destination.id}:board`);
 
 /** The scope Life Board needs for every request to its resource (tiles); its inbox and sync check their own. */
 export const BOARD_READ_SCOPE = 'board:read';

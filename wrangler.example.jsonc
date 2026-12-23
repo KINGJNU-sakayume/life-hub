@@ -46,6 +46,8 @@
     "HUB_DECISION_REDIRECT_URI": "REPLACE_WITH_YOUR_DECISION_REDIRECT_URI",
     // Optional: the same app run on your computer (http://127.0.0.1:<port>/lifehub/). Empty disables it.
     "HUB_DECISION_LOCAL_REDIRECT_URI": "REPLACE_WITH_YOUR_DECISION_LOCAL_REDIRECT_URI",
+    // Optional: the workout iPhone app's Life Hub callback page URL (docs/P3_WORKOUT.md). Empty disables its inbox and sync API.
+    "HUB_WORKOUT_REDIRECT_URI": "REPLACE_WITH_YOUR_WORKOUT_REDIRECT_URI",
     // Optional: ELO Sorter's Life Hub callback page URL (a sync-only app: it keeps its session here, no inbox). Empty disables its sync API.
     "HUB_ELOSORTER_REDIRECT_URI": "REPLACE_WITH_YOUR_ELOSORTER_REDIRECT_URI",
     // Optional: the same app run on your computer (http://127.0.0.1:<port>/lifehub/). Empty disables it.

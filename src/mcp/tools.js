@@ -19,6 +19,7 @@ import { KYEOKYEOI_EMOTIONS } from '../adapters/kyeokyeoi.js';
 import { diaryDate, MISSION_ID } from '../adapters/diaryroulette.js';
 import { destinationById, ADAPTER_ERROR } from '../destinations.js';
 import { READING_PREVIEW_URI } from './reading-widget.js';
+import { readWorkouts, workoutPlanPayload, READ_WORKOUTS, PROPOSE_WORKOUT_PLAN, readWorkoutsSchema, workoutPlanSchema, WORKOUT_READ } from './workout.js';
 import { bookEntryIdentity, normBook } from '../adapters/letterbookxd.js';
 
 function sourceFor(context) {
@@ -442,6 +443,8 @@ export const TOOLS = Object.freeze([
     inputSchema: { type: 'object', additionalProperties: false, properties: {} },
     annotations: WRITE,
   },
+  READ_WORKOUTS,
+  { ...PROPOSE_WORKOUT_PLAN, annotations: WRITE },
 ]);
 
 /* ---------- Card-only tools (MCP Apps visibility ["app"]) ---------- */
@@ -474,9 +477,9 @@ const PROPOSE_DESTINATION = Object.freeze({
   propose_food_meal: 'food', propose_food_wish: 'food', propose_album_listening: 'music', review_listening: 'music', propose_activity_record: 'achievement', propose_achievement: 'achievement',
   propose_reading_record: 'letterbookxd', propose_book_entry: 'letterbookxd', propose_station_visit: 'sub', propose_station_draw: 'sub', propose_media_progress: 'animan',
   propose_memory: 'kyeokyeoi', propose_region_visit: 'kyeokyeoi', propose_daily_mission: 'diaryroulette', propose_board_memo: 'board',
-  propose_forecast: 'decision', propose_forecast_revision: 'decision',
+  propose_forecast: 'decision', propose_forecast_revision: 'decision', propose_workout_plan: 'workout',
 });
-const CLAUDE_ONLY = new Set(['propose_board_memo', 'propose_book_entry']);
+const CLAUDE_ONLY = new Set(['propose_board_memo', 'propose_book_entry', 'read_workouts', 'propose_workout_plan']);
 /** Cards are a Claude feature for now; the card may approve only with an explicit hub:approve grant. */
 const isClaude = (context) => (context.source ?? 'claude') === 'claude';
 export const canUseCards = (context) => isClaude(context) && (context.scopes ?? []).includes(HUB_APPROVE);
@@ -485,8 +488,8 @@ export const canUseCards = (context) => isClaude(context) && (context.scopes ?? 
 export function toolsFor(context) {
   const source = context.source ?? 'claude';
   let tools = source === 'chatgpt' ? [...TOOLS] : TOOLS.filter((t) => t.name !== 'preview_reading_record');
-  // Board memos are approved only in Claude cards, and book entries are reviewed there, so only Claude may propose
-  // them (src/adapters/board.js, src/adapters/letterbookxd.js).
+  // Board memos and workout plans are approved only in Claude cards, only Claude may read workouts, and book entries
+  // are reviewed there, so only Claude may propose them (src/adapters/board.js, workout.js, letterbookxd.js).
   if (source !== 'claude') return tools.filter((t) => !CLAUDE_ONLY.has(t.name));
   tools = tools.map((t) => {
     const card = cardFor(PROPOSE_DESTINATION[t.name]);
@@ -638,8 +641,8 @@ function cardPayload(value, maxLength = 8192) {
     throw new ToolInputError('payload must be a small object of field values.');
   return value;
 }
-/** A book entry may list 30 editions, so its edits get more room (docs/P3_LETTERBOOKXD_BOOK_ENTRY.md section 4.2). */
-const CARD_PAYLOAD_LIMIT = { book_entry: 16384 };
+/** A book entry may list 30 editions and a workout plan holds a routine before and after, so their edits get more room (docs/P3_LETTERBOOKXD_BOOK_ENTRY.md section 4.2). */
+const CARD_PAYLOAD_LIMIT = { book_entry: 16384, workout_plan: 32768 };
 
 async function callCardTool(name, args, context) {
   if (!canUseCards(context)) return null;
@@ -744,7 +747,7 @@ function pick(args, schema) {
   return out;
 }
 
-async function idempotencyKey(destination, candidateType, payload, source) {
+async function idempotencyKey(destination, candidateType, payload, source, round = 0) {
   // Food keeps its original formula so earlier proposals still de-duplicate. A daily mission is one per diary
   // day whatever was drawn, so asking again the same day returns the same mission (the app's own rule).
   if (destination === 'diaryroulette') payload = { date: payload.date };
@@ -753,7 +756,7 @@ async function idempotencyKey(destination, candidateType, payload, source) {
   // A renamed destination keeps hashing its old name (`keyName`), so the same proposal keeps its key.
   const entry = destinationById(destination);
   const keyName = entry?.keyName ?? entry?.legacy?.keyName ?? destination;
-  const parts = destination === 'food' ? [source, candidateType, canonical(payload)] : [source, keyName, candidateType, canonical(payload)];
+  const parts = destination === 'food' ? [source, candidateType, canonical(payload)] : [source, keyName, candidateType, canonical(payload), ...(round ? [round] : [])];
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(parts)));
   return 'mcp-' + [...new Uint8Array(digest)].slice(0, 20).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
@@ -771,6 +774,15 @@ async function propose(context, destination, candidateType, payload, extra) {
     idempotency_key: await idempotencyKey(destination, candidateType, payload, source),
     created_at: createdAt, candidate_type: candidateType, payload,
   };
+  // The same change to a routine may be wanted again after an earlier one was rejected or applied, so only a plan
+  // that is still open counts as a duplicate.
+  if (candidateType === 'workout_plan') {
+    for (let round = 1; ; round++) {
+      const earlier = await findCandidateByKey(context.db, context.ownerId, destination, source, envelope.idempotency_key);
+      if (!earlier || ['pending', 'approved'].includes(earlier.status)) break;
+      envelope.idempotency_key = await idempotencyKey(destination, candidateType, payload, source, round);
+    }
+  }
   // A book entry is keyed by the book, not by every word of it: the same book proposed again (say with another
   // description) returns the proposal already there instead of a key conflict.
   const sameBook = candidateType === 'book_entry' ?
@@ -930,6 +942,8 @@ async function proposeStationDraw(context) {
   return outcome;
 }
 
+const NO_WORKOUT_READ = 'This Life Hub connection may not read workouts. Ask the user to reconnect Life Hub in Claude and tick 「운동 기록 읽기」 on the consent page.';
+
 /** Returns { content, structuredContent, isError? }, or null for an unknown tool. Throws only for server faults. */
 export async function callTool(name, args, context) {
   try {
@@ -990,6 +1004,18 @@ export async function callTool(name, args, context) {
       if (sourceFor(context) !== 'claude') return null;
       const { text } = pick(args, memoSchema);
       outcome = await propose(context, 'board', 'memo', { text: text.replace(/\s+/g, ' ').trim() });
+    } else if (name === 'read_workouts') {
+      if (sourceFor(context) !== 'claude') return null;
+      if (!(context.scopes ?? []).includes(WORKOUT_READ)) throw new ToolInputError(NO_WORKOUT_READ);
+      return await readWorkouts(context, pick(args ?? {}, readWorkoutsSchema));
+    } else if (name === 'propose_workout_plan') {
+      if (sourceFor(context) !== 'claude') return null;
+      // The proposal is checked against the uploaded routines, and its errors name them: same scope as reading.
+      if (!(context.scopes ?? []).includes(WORKOUT_READ)) throw new ToolInputError(NO_WORKOUT_READ);
+      const built = await workoutPlanPayload(context, pick(args, workoutPlanSchema));
+      if (built.error) throw new ToolInputError(built.error);
+      outcome = await propose(context, 'workout', 'workout_plan', built.payload);
+      outcome.text = outcome.text.replace(pendingNote('workout'), 'It is a PENDING proposal: the routine changes only after the owner approves it in the card and opens the workout app.');
     } else if (name === 'propose_daily_mission') {
       pick(args ?? {}, { required: [], properties: {} });
       outcome = await proposeDailyMission(context);

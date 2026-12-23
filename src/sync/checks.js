@@ -20,6 +20,8 @@ const CHECKS = Object.freeze({
   // Decision's journal (docs/P3_DECISION.md): the app's own DecisionDB plus deletion markers.
   decision: (d) => d.app === 'decision' && d.version === 1 && isObject(d.db) &&
     (d.tombstones === undefined || Array.isArray(d.tombstones)),
+  // The workout app's 8-week summary (docs/P3_WORKOUT.md), read by Claude's read_workouts.
+  workout: (d) => d.app === 'workout' && d.version === 1 && Array.isArray(d.exercises) && Array.isArray(d.routines) && Array.isArray(d.records),
   elosorter: (d) => d.version === 2 && Array.isArray(d.tracks),
   // Life Board's layout (docs/P7_BOARD.md section 6.3). Not a destination; served by the board handler.
   board: (d) => d.app === 'board' && d.version === 1 && isObject(d.layout) && (d.memos === undefined || Array.isArray(d.memos)),

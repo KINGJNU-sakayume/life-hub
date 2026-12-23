@@ -181,8 +181,8 @@ test('the Hub manifest fits the board tile shape', () => {
 
 /* ---------- registry and profiles ---------- */
 
-test('every app gets <id>:board; Life Board has its own profile only when configured', () => {
-  for (const d of DESTINATIONS.filter((x) => !x.boardClient)) assert.ok(ALL_SCOPES.includes(`${d.id}:board`), d.id);
+test('every app that shows tiles gets <id>:board; Life Board has its own profile only when configured', () => {
+  for (const d of DESTINATIONS.filter((x) => !x.boardClient)) assert.equal(ALL_SCOPES.includes(`${d.id}:board`), d.boardTiles !== false, d.id);
   assert.ok(!ALL_SCOPES.includes('board:board'), 'Life Board uploads no tiles of its own');
   assert.ok(ALL_SCOPES.includes('board:read'));
   assert.deepEqual(clientProfiles({}).map((p) => p.id), ['claude'], 'off without its redirect variable');

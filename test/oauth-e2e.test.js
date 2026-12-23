@@ -143,7 +143,7 @@ test('full connect: wrong password, then approve, exchange, call a tool, refresh
     assert.ok(exchanged.body.access_token && exchanged.body.refresh_token);
 
     const listed = await (await mcp(env, exchanged.body.access_token, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).json();
-    assert.equal(listed.result.tools.length, 18);
+    assert.equal(listed.result.tools.length, 20);
 
     const proposed = await (await mcp(env, exchanged.body.access_token, { jsonrpc: '2.0', id: 2, method: 'tools/call',
       params: { name: 'propose_food_meal', arguments: { menu_name: 'Synthetic soup', eaten_on: '2026-11-01' } } })).json();
@@ -371,7 +371,7 @@ test('hub:approve is granted only to Claude, only when the owner ticks it with t
     assert.match(plain.page.html, /Claude 대화 카드에서 승인도 허용/);
     assert.equal(plain.tokens.scope, 'hub:propose', 'unticked: proposal-only');
 
-    // Forged extra scopes are ignored; only hub:approve can be added, and only for Claude.
+    // Forged extra scopes are ignored; only hub:approve and workout:read can be added, and only for Claude.
     // (A new grant for the same client replaces the earlier one, so the full grant comes last.)
     const forged = await connect(claude, CALLBACK, { optional_scope: 'food:inbox' });
     assert.equal(forged.tokens.scope, 'hub:propose');
@@ -383,6 +383,16 @@ test('hub:approve is granted only to Claude, only when the owner ticks it with t
     const proposed = await (await mcp(env, full.tokens.access_token, { jsonrpc: '2.0', id: 2, method: 'tools/call',
       params: { name: 'propose_food_wish', arguments: { wish_kind: 'try_menu', name: 'Synthetic card tart' } } })).json();
     assert.match(proposed.result._meta['life-hub/card'].ticket, /^[A-Za-z0-9_-]{43}$/);
+
+    // Reading workouts is its own tick: approving in cards never brings it along.
+    assert.match(plain.page.html, /name="optional_scope" value="workout:read"/);
+    assert.match(plain.page.html, /운동 기록 읽기/);
+    const refused = await (await mcp(env, full.tokens.access_token, { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'read_workouts', arguments: {} } })).json();
+    assert.equal(refused.result.isError, true);
+    const reader = await connect(claude, CALLBACK, { optional_scope: 'workout:read' });
+    assert.deepEqual(reader.tokens.scope.split(' ').sort(), ['hub:propose', 'workout:read']);
+    const nothing = await (await mcp(env, reader.tokens.access_token, { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'read_workouts', arguments: {} } })).json();
+    assert.match(nothing.result.content[0].text, /has not sent anything yet/);
 
     const { client_id: codex } = await (await register(env, [CODEX_CALLBACK], 'Codex CLI')).json();
     const codexGrant = await connect(codex, CODEX_CALLBACK, { optional_scope: 'hub:approve' });

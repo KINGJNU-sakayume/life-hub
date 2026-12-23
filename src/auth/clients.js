@@ -50,6 +50,8 @@ export const SCOPES = Object.freeze({
   HUB_PROPOSE: 'hub:propose',
   /** Owner approval from a Claude conversation card (app-only tools + single-use ticket). Opt-in at consent. */
   HUB_APPROVE: 'hub:approve',
+  /** Claude reads the workout summary the phone app uploaded (docs/P3_WORKOUT.md). Claude only, opt-in at consent. */
+  WORKOUT_READ: 'workout:read',
   // Per-destination proposal scopes from earlier grants; still honored.
   PROPOSE: 'food:propose', KYEOKYEOI_PROPOSE: 'kyeokyeoi:propose',
   INBOX: 'food:inbox', KYEOKYEOI_INBOX: 'kyeokyeoi:inbox', MUSIC_INBOX: 'music:inbox',
@@ -65,7 +67,7 @@ export const RESOURCE_PATHS = Object.freeze({ MCP: '/mcp', PALATE: '/palate', KY
  * old spellings of a renamed app's scopes, which older grants still carry.
  */
 export const ALL_SCOPES = Object.freeze([
-  SCOPES.HUB_PROPOSE, SCOPES.HUB_APPROVE,
+  SCOPES.HUB_PROPOSE, SCOPES.HUB_APPROVE, SCOPES.WORKOUT_READ,
   ...DESTINATIONS.flatMap((d) => scopeAliases(d, d.scope)),
   ...DESTINATIONS.filter((d) => d.sync).flatMap((d) => scopeAliases(d, d.sync.scope)),
   ...DESTINATIONS.filter((d) => d.legacyProposeScope).map((d) => d.legacyProposeScope),
@@ -91,7 +93,7 @@ function destinationProfile(d, redirectUri) {
     ...(d.legacy?.paths?.length ? { legacyResourcePaths: d.legacy.paths, destination: d } : {}),
     scopes: d.boardClient ? [SCOPES.BOARD_READ, d.sync.scope, d.scope, SCOPES.BOARD_PROPOSE] : [d.scope, d.sync?.scope, boardScope(d)].filter(Boolean),
     allowMissingResource: false, title: d.app, grants: d.grants,
-    notes: d.boardClient ? [BOARD_CLIENT_NOTE] : [d.scope && d.sync ? SYNC_NOTE : null, BOARD_NOTE].filter(Boolean),
+    notes: d.boardClient ? [BOARD_CLIENT_NOTE] : [d.scope && d.sync ? SYNC_NOTE : null, boardScope(d) ? BOARD_NOTE : null].filter(Boolean),
   };
   return profile;
 }
@@ -105,11 +107,15 @@ export function clientProfiles(env) {
       scope: SCOPES.HUB_APPROVE,
       label: 'Claude 대화 카드에서 승인도 허용',
       detail: '카드의 「승인」·「거절」 버튼으로만 쓸 수 있고, Claude가 스스로 승인할 수는 없어요. 승인한 기록은 다음에 앱을 열 때 저장돼요.',
+    }, {
+      scope: SCOPES.WORKOUT_READ,
+      label: '운동 기록 읽기',
+      detail: 'workout 앱이 올린 최근 8주의 운동 기록·메모·루틴을 Claude가 대화에서 읽을 수 있어요. 읽은 내용은 대화로 전달돼요.',
     }],
     // Older MCP clients may omit `resource`; the authorization server defaults it to /mcp.
     allowMissingResource: true,
     title: 'Claude',
-    grants: '음식·추억·방문·음악 감상·활동·독서·역 방문·애니 진행·예측 기록과 보드 메모 후보를 Life Hub 수신함에 <strong>제안</strong>할 수 있어요. 제안은 각 앱에서 직접 승인하기 전까지 실제 기록이 되지 않아요.',
+    grants: '음식·추억·방문·음악 감상·활동·독서·역 방문·애니 진행·예측 기록과 보드 메모·운동 계획 후보를 Life Hub 수신함에 <strong>제안</strong>할 수 있어요. 제안은 각 앱에서 직접 승인하기 전까지 실제 기록이 되지 않아요.',
   }];
   // Every configured callback of an app gets the app's profile: its variable and, for a renamed app, the old
   // variable too (`legacy.redirectVars`), so both addresses keep connecting.

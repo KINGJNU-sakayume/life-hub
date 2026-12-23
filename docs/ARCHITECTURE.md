@@ -42,6 +42,7 @@ PALATE v1 candidates omit `hub_version` and `destination` and instead use `schem
 - **Achievement**: activity logs and achievement evaluation, not copies of the full diary.
 - **music**: personal listening/review data stays separate from editorial Notes. Replays are not proof of listening.
 - **Diaryroulette**: missions depend on site-owned cooldown/date rules and require current data; Hub must never invent today's assigned mission.
+- **workout**: an iPhone app; Claude may read the summary it uploads (own scope, off by default) and propose how one routine changes. Approved only in the Claude card, applied by the app.
 - **Decision**: forecasts are locked and hash-chained in the app; Hub only carries probabilities the user stated, never judges a forecast, and never sees probabilities in refs.
 
 Decide revision, link and conflict protocols per destination before adding each adapter. No cross-site propagation of deletions without a user-defined policy.

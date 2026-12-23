@@ -68,7 +68,7 @@ export const mcpHandler = {
       // Per-destination tools check these; grants made before a destination existed lack its scope.
       scopes: [...(ctx.auth?.scope ?? [])],
       // Card links open the destination app (only apps configured with a redirect URI).
-      appUrls: Object.fromEntries(DESTINATIONS.map((d) => [d.id, appUrlFor(env, d)]).filter(([, u]) => u)),
+      appUrls: Object.fromEntries(DESTINATIONS.filter((d) => !d.cardOnly).map((d) => [d.id, appUrlFor(env, d)]).filter(([, u]) => u)),
     });
   },
 };
@@ -105,7 +105,7 @@ function destinationHandler(d) {
           db: env.DB, ownerId: env.HUB_OWNER_ID, now: () => Date.now(),
         });
       }
-      if (!d.boardClient && (path === boardPath || path.startsWith(boardPath + '/'))) {
+      if (boardScope(d) && (path === boardPath || path.startsWith(boardPath + '/'))) {
         // Board tiles (docs/P7_BOARD.md section 5): a grant from before P7 lacks the scope → step-up, the app reconnects.
         return guard(env, ctx, roles, accepted(boardScope(d))) ?? handleManifestRequest(request, {
           db: env.DB, ownerId: env.HUB_OWNER_ID, now: () => Date.now(), app: d.id, path: boardPath, legacyApps: d.legacy?.ids ?? [],
