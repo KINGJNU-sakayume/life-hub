@@ -67,6 +67,7 @@ textarea{min-height:76px;padding:10px 12px;resize:vertical}
  * and optionally bind(form, c, h) (wire dynamic parts of the edit form, e.g. a picker) and preApprove(c, h) → null |
  * { message, later } (something the app would still ask: offer 「수정」 or approve with a last check in the app).
  * Also optional: noEdit / approveLabel (a body without 「수정」, e.g. the roulette), foot(c, h) → footer HTML or null,
+ * cardOnly: what to say instead of 「앱에서 검토」 when the card cannot approve (an app without a review screen),
  * mount(root, c, h) after each view render (animations), afterApprove(c, open) once an approval went through.
  */
 const RUNTIME = String.raw`
@@ -106,7 +107,7 @@ function footer(){var c=S.card,a=esc(c.app),dis=S.busy?' disabled':'';
   if(c.status==='approved')return fl((c.needs_app_review?'승인했어요. '+a+'를 열면 한 번 더 확인해요. ':'승인했어요. 다음에 '+a+'를 열면 저장을 시도해요. ')+appLink());
   if(c.status==='confirmed')return fl(a+'에 저장했어요.');
   if(c.status==='rejected')return fl(a+'에 저장되지 않아요.');
-  if(S.error==='expired'||!S.ticket||c.approve==='scope')return fl('지금은 '+appLink(a+'에서 검토')+'할 수 있어요.');
+  if(S.error==='expired'||!S.ticket||c.approve==='scope'){if(B.cardOnly)return fl(esc(B.cardOnly));return fl('지금은 '+appLink(a+'에서 검토')+'할 수 있어요.');}
   if(S.error==='conflict')return '<div class="foot">'+GROW+bt('btn','refresh','새로 고침')+'</div>';
   var opt=function(v){return typeof v==='function'?v(c):v;},edit=opt(B.noEdit)?'':bt('btn','edit','수정',dis);
   var right=c.approve==='ok'?edit+bt('btn pri','approve',S.busy?'처리 중…':(opt(B.approveLabel)||'승인'),dis):edit;

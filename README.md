@@ -44,6 +44,7 @@ Destination apps are separate repositories, declared in `src/destinations.js`. S
 | 역 도장깨기 | [sub](https://github.com/KINGJNU-sakayume/sub) | ✓ (+ station draws proposed by the board's roulette) | – | ✓ (2026-11-06) |
 | AniMan | [animan](https://github.com/KINGJNU-sakayume/animan) | ✓ | ✓ | ✓ (2026-11-07) |
 | 일기 룰렛 | [diaryroulette](https://github.com/KINGJNU-sakayume/diaryroulette) | ✓ | – | ✓ (2026-11-08) |
+| workout (iPhone app) | [workout](https://github.com/KINGJNU-sakayume/workout) | ✓ (a routine's next plan, Claude only; [docs/P3_WORKOUT.md](docs/P3_WORKOUT.md)) | ✓ | |
 | Decision | [decision](https://github.com/KINGJNU-sakayume/decision) | ✓ (forecasts, probability changes; [docs/P3_DECISION.md](docs/P3_DECISION.md)) | ✓ | ✓ |
 | ELO Sorter | [elosorter](https://github.com/KINGJNU-sakayume/elosorter) | – (sync only) | ✓ | ✓ (2026-11-07) |
 | Life Board | [board](https://github.com/KINGJNU-sakayume/board) | memos only (approved in Claude cards) | ✓ (board layout) | reads every app's tiles |
