@@ -70,7 +70,7 @@ textarea{min-height:76px;padding:10px 12px;resize:vertical}
  * cardOnly: what to say instead of 「앱에서 검토」 when the card cannot approve (an app without a review screen),
  * mount(root, c, h) after each view render (animations), afterApprove(c, open) once an approval went through,
  * act(name, button, c, x) for the body's own buttons: x.mode('item') edits inside the view, x.save(payload, live) stores an
- * edit, x.error(element, message). The body sees h.mode, h.busy, h.can (the owner may still decide here) and h.thumbs.
+ * edit (when that fails the item stays open, with what the owner typed), x.error(element, message). The body sees h.mode, h.busy, h.can (the owner may still decide here) and h.thumbs.
  */
 const RUNTIME = String.raw`
 (function(){
@@ -136,10 +136,11 @@ function take(result){
   if(result.isError){S.error=sc.error==='expired'||sc.error==='conflict'?sc.error:((result.content&&result.content[0]&&result.content[0].text)||'처리하지 못했어요.');return;}
   if(sc.card){S.card=sc.card;S.error=null;}
 }
+function go(m){S.mode=m;S.error=null;render();}
 function act(name,args,live){
   if(S.busy)return;S.busy=true;S.error=null;render();
   args.candidate_id=S.card.candidate_id;args.ticket=S.ticket;
-  request('tools/call',{name:name,arguments:args}).then(function(r){S.busy=false;S.mode='view';take(r);
+  request('tools/call',{name:name,arguments:args}).then(function(r){S.busy=false;take(r);if(!S.error||S.mode!=='item')S.mode='view';
     if(S.error==='conflict'&&(name==='card_approve'||name==='card_reject')){settle(name,live);return;}
     finish(name,live);},
     function(e){S.busy=false;S.error=(e&&e.message)||'연결을 확인해 주세요.';render();});
@@ -172,7 +173,7 @@ root.addEventListener('click',function(e){
     g.querySelectorAll('.chip').forEach(function(x){x.setAttribute('aria-pressed','false');});if(!on)chip.setAttribute('aria-pressed','true');return;}
   var b=e.target.closest('[data-act]');if(!b)return;var a=b.dataset.act;
   if(a==='edit'){S.mode='edit';render();var f=root.querySelector('input,textarea');if(f)f.focus();}
-  else if(a==='cancel'){S.mode='view';S.error=null;render();}
+  else if(a==='cancel')go('view');
   else if(a==='ask'){S.mode='confirm';render();}
   else if(a==='reject')act('card_reject',{},'거절했어요.');
   else if(a==='approve'){var pre=B.preApprove&&B.preApprove(S.card,H);if(pre){S.mode='pre';S.pre=pre;render();return;}act('card_approve',{revision:S.card.revision},'승인했어요.');}
@@ -185,7 +186,7 @@ root.addEventListener('click',function(e){
       v[g.dataset.chips]=g.dataset.multi?[].map.call(on,function(x){return x.dataset.value;}):(on[0]?on[0].dataset.value:'');});
     var payload=B.read(v,S.card);if(typeof payload==='string'){showEditError(f,payload);return;}
     S.mode='view';act('card_edit',{revision:S.card.revision,payload:payload},'수정했어요.');}
-  else if(B.act)B.act(a,b,S.card,{mode:function(m){S.mode=m;S.error=null;render();},save:function(p,live){act('card_edit',{revision:S.card.revision,payload:p},live);},error:showEditError});
+  else if(B.act)B.act(a,b,S.card,{mode:go,save:function(p,l){act('card_edit',{revision:S.card.revision,payload:p},l);},error:showEditError});
 });
 var ready=false, queued=null;
 function answer(id,result,error){post(error?{jsonrpc:'2.0',id:id,error:error}:{jsonrpc:'2.0',id:id,result:result});}

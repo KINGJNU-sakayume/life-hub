@@ -21,9 +21,10 @@ export const stickerNotesSchema = Object.freeze({
     items: {
       type: 'array', minItems: 1, maxItems: MAX_STICKERS, description: 'One item per sticker, each sticker once.',
       items: {
-        type: 'object', additionalProperties: false, required: ['id', 'note'],
+        type: 'object', additionalProperties: false, required: ['id', 'request', 'note'],
         properties: {
           id: { type: 'string', description: 'The sticker\'s id from read_stickers.' },
+          request: { type: 'string', description: 'The sticker\'s request from read_stickers, unchanged. It says which content you described.' },
           name: { type: 'string', description: `Short Korean name of the thing, at most ${NAME_MAX} characters. Leave it out when you are not sure what it is, or when the sticker already has a name.` },
           note: { type: 'string', description: `Two or three Korean sentences in 해요체, at most ${NOTE_MAX} characters. Never a question.` },
         },
@@ -84,7 +85,7 @@ export async function readStickers(context, { cursor }) {
     const s = rows.get(id);
     if (!s || s.approved_by !== null) continue;
     content.push(text(JSON.stringify({
-      id, kind: s.kind, ...(s.name && { name: s.name }), ...(s.words && { owner_words: s.words }), ...(s.taken_on && { date: s.taken_on }), ...(s.place && { place: s.place }),
+      id, request: s.request, kind: s.kind, ...(s.name && { name: s.name }), ...(s.words && { owner_words: s.words }), ...(s.taken_on && { date: s.taken_on }), ...(s.place && { place: s.place }),
       ...(s.kind === 'song' && { title: s.title, artist: s.artist }),
     })));
     if (s.picture) content.push({ type: 'image', data: s.picture, mimeType: 'image/jpeg' });
@@ -102,6 +103,8 @@ export async function stickerNotesPayload(context, { items }) {
   const rows = await getStickers(context.db, context.ownerId, ids);
   const gone = ids.filter((id) => !rows.has(id) || rows.get(id).approved_by !== null);
   if (gone.length) return { error: `Not waiting for a description (any more): ${gone.map((id) => JSON.stringify(id.slice(0, 64))).join(', ')}. Leave them out; read_stickers shows what waits.` };
+  const changed = items.filter((i) => rows.get(i.id).request !== i.request).map((i) => i.id);
+  if (changed.length) return { error: `The owner changed these since you read them, or \`request\` is not the one read_stickers gave: ${changed.join(', ')}. Read them again with read_stickers and describe what is there now.` };
   return { payload: { items: items.map((i) => {
     const s = rows.get(i.id);
     return { id: i.id, request: s.request, name: s.name || i.name || '', note: i.note, ...(s.name && { named: true }), ...(s.kind === 'song' && { artist: s.artist }) };

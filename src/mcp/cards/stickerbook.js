@@ -8,22 +8,22 @@ import { NAME_MAX, NOTE_MAX } from '../../adapters/stickerbook.js';
 
 const CSS = `.its{margin:0;padding:0;list-style:none}.it{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--rule)}.it:last-child{padding-bottom:0}
 .it img{flex:none;width:64px;height:64px;border-radius:8px;object-fit:contain;background:#fff}.it>div{flex:1;min-width:0}
-.it b{font-size:15px;font-weight:600;overflow-wrap:anywhere}.it b+span{margin-left:6px}.it .none{font-weight:400;color:var(--mute);opacity:.75}.it p{margin:2px 0 0;color:var(--ink2);white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}
-.lk{display:flex;gap:14px;margin:2px 0 -6px -4px}.lk .link{min-height:36px}.out b{color:var(--mute);text-decoration:line-through;text-decoration-thickness:1px}.out img{opacity:.35}
-.fl{word-break:keep-all}.it input{font-weight:600;margin-bottom:8px}.it textarea{line-height:1.5}.two-b{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}`;
+.it b{font-size:15px;font-weight:600;overflow-wrap:anywhere}.it b+span{margin-left:6px}.it .none{font-weight:400;color:var(--mute);opacity:.75}.it p{margin:2px 0 0;color:var(--ink2);white-space:pre-wrap;overflow-wrap:anywhere}
+.lk{display:flex;gap:14px;margin:2px 0 -6px -4px}.lk .link{min-height:36px}.out b{color:var(--mute);text-decoration:1px line-through}.out img{opacity:.35}
+.fl,.it p{word-break:keep-all}.it input{font-weight:600;margin-bottom:8px}.it textarea{line-height:1.5}.tb{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}`;
 
 const BODY = String.raw`
 window.LH_BODY=(function(){
-var at=-1,draft=null;
+var at,draft=null;
 var kept=function(c){return c.payload.items.filter(function(i){return !i.removed;}).length;};
-function copy(c,k,change){var p=JSON.parse(JSON.stringify(c.payload));change(p.items[k]);return p;}
+function copy(c,k,f){var p=JSON.parse(JSON.stringify(c.payload));f(p.items[k]);return p;}
 function say(t){return '<div class="foot"><p class="fl">'+t+'</p></div>';}
 function pic(i,h){var t=h.thumbs&&h.thumbs[i.id];return /^[A-Za-z0-9+\/=]+$/.test(t||'')?'<img src="data:image/jpeg;base64,'+t+'" alt="">':'';}
 function link(k,act,text,h){return '<button type="button" class="link" data-act="'+act+'" data-k="'+k+'"'+(h.busy?' disabled':'')+'>'+text+'</button>';}
 function title(i,h){return '<b'+(i.name?'>'+h.esc(i.name):' class="none">이름 없음')+'</b>'+(i.artist?'<span class="sub">'+h.esc(i.artist)+'</span>':'');}
 function form(i,h){var d=draft||i,dis=h.busy?' disabled':'';
   return (i.named?title(i,h):'<input name="name" aria-label="이름" placeholder="이름 없음" maxlength="${NAME_MAX}" value="'+h.esc(d.name)+'">')+
-    '<textarea name="note" aria-label="설명" maxlength="${NOTE_MAX}">'+h.esc(d.note)+'</textarea><div class="two-b"><button type="button" class="btn" data-act="cancel"'+dis+'>취소</button><button type="button" class="btn pri" data-act="done"'+dis+'>완료</button></div>';}
+    '<textarea name="note" aria-label="설명" maxlength="${NOTE_MAX}">'+h.esc(d.note)+'</textarea><div class="tb"><button type="button" class="btn" data-act="cancel"'+dis+'>취소</button><button type="button" class="btn pri" data-act="done"'+dis+'>완료</button></div>';}
 return {
   cardOnly:'승인은 카드에서만 해요. 설명을 다시 써 달라고 하면 새 카드가 와요.',
   view:function(c,h){return '<ul class="its">'+c.payload.items.map(function(i,k){

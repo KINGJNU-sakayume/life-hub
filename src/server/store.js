@@ -16,7 +16,7 @@ const withCurrentDestination = (envelope) =>
   envelope && typeof envelope === 'object' && typeof envelope.destination === 'string'
     ? { ...envelope, destination: canonicalDestinationId(envelope.destination) } : envelope;
 
-function record(row) {
+export function record(row) {
   return {
     id: row.id, destination: canonicalDestinationId(row.destination), source: row.source,
     status: row.status, received_at: row.received_at, reviewed_at: row.reviewed_at,

@@ -1,5 +1,5 @@
 /** The waiting table of 스티커북 (migration 0014) and the approval of a card with many stickers. */
-import { StoreFailure, cardTicketFor, useCardTicket, ownRecord, finalEnvelope } from '../server/store.js';
+import { StoreFailure, cardTicketFor, useCardTicket, ownRecord, record, finalEnvelope } from '../server/store.js';
 
 export const STICKER_LIMIT = 200;
 const KEEP_DAYS = 90;
@@ -92,17 +92,15 @@ export async function approveStickers(db, ownerId, id, ticket, revision, at) {
   return answer();
 }
 
-/** Approved cards the app has not saved yet, each with only the stickers it took. */
+/** Approved cards the app has not saved yet, oldest first, each with only the stickers it took. A few at a time: the app confirms them and asks again. */
 export async function approvedCards(db, ownerId) {
   const taken = (await db.prepare('SELECT sticker_id,approved_by FROM sticker_waiting WHERE owner_id=? AND approved_by IS NOT NULL').bind(ownerId).all()).results;
   const own = new Set(taken.map((r) => r.approved_by + ' ' + r.sticker_id));
-  const { results } = await db.prepare(`SELECT id FROM inbox WHERE owner_id=? AND destination='stickerbook' AND status='approved' ORDER BY approved_at,id LIMIT 50`).bind(ownerId).all();
-  const cards = [];
-  for (const { id } of results) {
-    const items = kept(await ownRecord(db, ownerId, id)).filter((i) => own.has(id + ' ' + i.id));
-    cards.push({ card: id, items: items.map((i) => ({ id: i.id, request: i.request, name: i.name, note: i.note })) });
-  }
-  return cards;
+  const { results } = await db.prepare(`SELECT * FROM inbox WHERE owner_id=? AND destination='stickerbook' AND status='approved' ORDER BY approved_at,id LIMIT 20`).bind(ownerId).all();
+  return results.map((row) => ({
+    card: row.id,
+    items: kept(record(row)).filter((i) => own.has(row.id + ' ' + i.id)).map((i) => ({ id: i.id, request: i.request, name: i.name, note: i.note })),
+  }));
 }
 
 /** The app has written the descriptions to the phone: their pictures leave, and the card is confirmed. */
