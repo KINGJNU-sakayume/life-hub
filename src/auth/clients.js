@@ -52,6 +52,8 @@ export const SCOPES = Object.freeze({
   HUB_APPROVE: 'hub:approve',
   /** Claude reads the workout summary the phone app uploaded (docs/P3_WORKOUT.md). Claude only, opt-in at consent. */
   WORKOUT_READ: 'workout:read',
+  /** Claude sees the stickers waiting for a description, with their pictures (docs/P3_STICKERBOOK.md). Claude only, opt-in at consent. */
+  STICKERBOOK_READ: 'stickerbook:read',
   // Per-destination proposal scopes from earlier grants; still honored.
   PROPOSE: 'food:propose', KYEOKYEOI_PROPOSE: 'kyeokyeoi:propose',
   INBOX: 'food:inbox', KYEOKYEOI_INBOX: 'kyeokyeoi:inbox', MUSIC_INBOX: 'music:inbox',
@@ -67,7 +69,7 @@ export const RESOURCE_PATHS = Object.freeze({ MCP: '/mcp', PALATE: '/palate', KY
  * old spellings of a renamed app's scopes, which older grants still carry.
  */
 export const ALL_SCOPES = Object.freeze([
-  SCOPES.HUB_PROPOSE, SCOPES.HUB_APPROVE, SCOPES.WORKOUT_READ,
+  SCOPES.HUB_PROPOSE, SCOPES.HUB_APPROVE, SCOPES.WORKOUT_READ, SCOPES.STICKERBOOK_READ,
   ...DESTINATIONS.flatMap((d) => scopeAliases(d, d.scope)),
   ...DESTINATIONS.filter((d) => d.sync).flatMap((d) => scopeAliases(d, d.sync.scope)),
   ...DESTINATIONS.filter((d) => d.legacyProposeScope).map((d) => d.legacyProposeScope),
@@ -111,11 +113,15 @@ export function clientProfiles(env) {
       scope: SCOPES.WORKOUT_READ,
       label: '운동 기록 읽기',
       detail: 'workout 앱이 올린 최근 8주의 운동 기록·메모·루틴을 Claude가 대화에서 읽을 수 있어요. 읽은 내용은 대화로 전달돼요.',
+    }, {
+      scope: SCOPES.STICKERBOOK_READ,
+      label: '스티커 보기',
+      detail: '스티커북 앱이 설명을 부탁한 스티커의 줄인 그림·이름·한마디·날짜·동네를 Claude가 대화에서 볼 수 있어요. 본 내용은 대화로 전달돼요.',
     }],
     // Older MCP clients may omit `resource`; the authorization server defaults it to /mcp.
     allowMissingResource: true,
     title: 'Claude',
-    grants: '음식·추억·방문·음악 감상·활동·독서·역 방문·애니 진행·예측 기록과 보드 메모·운동 계획 후보를 Life Hub 수신함에 <strong>제안</strong>할 수 있어요. 제안은 각 앱에서 직접 승인하기 전까지 실제 기록이 되지 않아요.',
+    grants: '음식·추억·방문·음악 감상·활동·독서·역 방문·애니 진행·예측 기록과 보드 메모·운동 계획·스티커 설명 후보를 Life Hub 수신함에 <strong>제안</strong>할 수 있어요. 제안은 각 앱에서 직접 승인하기 전까지 실제 기록이 되지 않아요.',
   }];
   // Every configured callback of an app gets the app's profile: its variable and, for a renamed app, the old
   // variable too (`legacy.redirectVars`), so both addresses keep connecting.

@@ -20,6 +20,10 @@ import { diaryDate, MISSION_ID } from '../adapters/diaryroulette.js';
 import { destinationById, ADAPTER_ERROR } from '../destinations.js';
 import { READING_PREVIEW_URI } from './reading-widget.js';
 import { readWorkouts, workoutPlanPayload, READ_WORKOUTS, PROPOSE_WORKOUT_PLAN, readWorkoutsSchema, workoutPlanSchema, WORKOUT_READ } from './workout.js';
+import {
+  readStickers, stickerNotesPayload, READ_STICKERS, PROPOSE_STICKER_NOTES, readStickersSchema, stickerNotesSchema, STICKERBOOK_READ,
+} from './stickerbook.js';
+import { approveStickers, leftOut, thumbsFor } from '../stickerbook/store.js';
 import { bookEntryIdentity, normBook } from '../adapters/letterbookxd.js';
 
 function sourceFor(context) {
@@ -445,6 +449,8 @@ export const TOOLS = Object.freeze([
   },
   READ_WORKOUTS,
   { ...PROPOSE_WORKOUT_PLAN, annotations: WRITE },
+  READ_STICKERS,
+  { ...PROPOSE_STICKER_NOTES, annotations: WRITE },
 ]);
 
 /* ---------- Card-only tools (MCP Apps visibility ["app"]) ---------- */
@@ -477,9 +483,9 @@ const PROPOSE_DESTINATION = Object.freeze({
   propose_food_meal: 'food', propose_food_wish: 'food', propose_album_listening: 'music', review_listening: 'music', propose_activity_record: 'achievement', propose_achievement: 'achievement',
   propose_reading_record: 'letterbookxd', propose_book_entry: 'letterbookxd', propose_station_visit: 'sub', propose_station_draw: 'sub', propose_media_progress: 'animan',
   propose_memory: 'kyeokyeoi', propose_region_visit: 'kyeokyeoi', propose_daily_mission: 'diaryroulette', propose_board_memo: 'board',
-  propose_forecast: 'decision', propose_forecast_revision: 'decision', propose_workout_plan: 'workout',
+  propose_forecast: 'decision', propose_forecast_revision: 'decision', propose_workout_plan: 'workout', propose_sticker_notes: 'stickerbook',
 });
-const CLAUDE_ONLY = new Set(['propose_board_memo', 'propose_book_entry', 'read_workouts', 'propose_workout_plan']);
+const CLAUDE_ONLY = new Set(['propose_board_memo', 'propose_book_entry', 'read_workouts', 'propose_workout_plan', 'read_stickers', 'propose_sticker_notes']);
 /** Cards are a Claude feature for now; the card may approve only with an explicit hub:approve grant. */
 const isClaude = (context) => (context.source ?? 'claude') === 'claude';
 export const canUseCards = (context) => isClaude(context) && (context.scopes ?? []).includes(HUB_APPROVE);
@@ -642,10 +648,13 @@ function cardPayload(value, maxLength = 8192) {
   return value;
 }
 /** A book entry may list 30 editions and a workout plan holds a routine before and after, so their edits get more room (docs/P3_LETTERBOOKXD_BOOK_ENTRY.md section 4.2). */
-const CARD_PAYLOAD_LIMIT = { book_entry: 16384, workout_plan: 32768 };
+const CARD_PAYLOAD_LIMIT = { book_entry: 16384, workout_plan: 32768, sticker_notes: 16384 };
+/** The small pictures of a 스티커북 card: for the card UI only, so they go in the result `_meta`, never where the model reads. */
+const cardThumbs = async (context, rec) => (rec.destination === 'stickerbook' ? { thumbs: await thumbsFor(context.db, context.ownerId, finalEnvelope(rec).payload) } : {});
 
 async function callCardTool(name, args, context) {
   if (!canUseCards(context)) return null;
+  const { db, ownerId } = context;
   const at = new Date(context.now()).toISOString();
   const schema = CARD_TOOLS.find((t) => t.name === name).inputSchema;
   if (!args || typeof args !== 'object' || Array.isArray(args)) throw new ToolInputError('Arguments must be an object.');
@@ -654,13 +663,14 @@ async function callCardTool(name, args, context) {
   for (const key of schema.required) if (args[key] === undefined) throw new ToolInputError(`Missing required field: ${key}.`);
   if (!/^[0-9a-f-]{36}$/.test(args.candidate_id)) throw new ToolInputError('Invalid candidate_id.');
   if ('revision' in schema.properties && (!Number.isInteger(args.revision) || args.revision < 0)) throw new ToolInputError('Invalid revision.');
-  const card = async (rec, text) => ({ content: [{ type: 'text', text }], structuredContent: { card: cardView(rec, context, await cardRefs(context, rec)) } });
-  const { db, ownerId } = context;
+  const card = async (rec, text) => ({ content: [{ type: 'text', text }], structuredContent: { card: cardView(rec, context, await cardRefs(context, rec),
+    rec.destination === 'stickerbook' ? { left_out: await leftOut(db, ownerId, rec) } : undefined) } });
   try {
     if (name === 'card_refresh') {
       const rec = await readCardCandidate(db, ownerId, args.candidate_id, args.ticket, at);
       if (!cardFor(rec.destination)) throw new StoreFailure(404, 'No card for this candidate');
-      return card(rec, `Candidate is ${rec.status}.`);
+      const view = await card(rec, `Candidate is ${rec.status}.`), pictures = await cardThumbs(context, rec);
+      return pictures.thumbs ? { ...view, _meta: { 'life-hub/card': pictures } } : view;
     }
     if (name === 'card_edit') {
       const current = await readCardCandidate(db, ownerId, args.candidate_id, args.ticket, at);
@@ -673,6 +683,10 @@ async function callCardTool(name, args, context) {
       const current = await readCardCandidate(db, ownerId, args.candidate_id, args.ticket, at);
       if (!destinationById(current.destination)?.card?.approve)
         throw new ToolInputError(`${appName(current.destination)} does not accept card approval yet; review it in the app.`);
+      if (current.destination === 'stickerbook') {
+        const { record } = await approveStickers(db, ownerId, args.candidate_id, args.ticket, args.revision, at);
+        return card(record, 'The owner approved descriptions in the card. They enter 스티커북 the next time the app opens; they are not there yet.');
+      }
       const forced = needsAppReview(current.destination, current.candidate.candidate_type, finalEnvelope(current).payload, await cardRefs(context, current));
       const rec = await approveCardCandidate(db, ownerId, args.candidate_id, args.ticket, args.revision, { appReview: args.app_review === true || forced }, at);
       return card(rec, `The owner approved it in the card. ${appName(rec.destination)} saves it the next time it syncs; it is not saved yet.`);
@@ -684,6 +698,7 @@ async function callCardTool(name, args, context) {
       const code = error.status === 403 ? 'expired' : error.status === 409 ? 'conflict' : 'missing';
       return { content: [{ type: 'text', text: error.message }], structuredContent: { error: code }, isError: true };
     }
+    if (error instanceof StoreFailure && error.status === 422) throw new ToolInputError('이 카드의 스티커는 그사이 모두 지웠거나 바뀌었어요.');
     if (ADAPTER_ERROR.test(String(error?.message)))
       throw new ToolInputError('The edit did not pass the destination\'s validation. Check the field formats.');
     throw error;
@@ -829,7 +844,7 @@ async function withCard(context, rec, text, structured, extra) {
   if (isClaude(context) && cardFor(rec.destination)) {
     structured.card = cardView(rec, context, undefined, extra?.(rec));
     if (canUseCards(context) && rec.status === 'pending')
-      meta = { 'life-hub/card': { ticket: (await issueCardTicket(context.db, context.ownerId, rec.id, context.now())).ticket } };
+      meta = { 'life-hub/card': { ticket: (await issueCardTicket(context.db, context.ownerId, rec.id, context.now())).ticket, ...await cardThumbs(context, rec) } };
     text += ' The owner may review it in the Life Hub card; never approve or reject on their behalf.';
   }
   return { text, structured, meta };
@@ -942,6 +957,7 @@ async function proposeStationDraw(context) {
   return outcome;
 }
 
+const NO_STICKERBOOK_READ = 'This Life Hub connection may not see stickers. Ask the user to reconnect Life Hub in Claude and tick 「스티커 보기」 on the consent page.';
 const NO_WORKOUT_READ = 'This Life Hub connection may not read workouts. Ask the user to reconnect Life Hub in Claude and tick 「운동 기록 읽기」 on the consent page.';
 
 /** Returns { content, structuredContent, isError? }, or null for an unknown tool. Throws only for server faults. */
@@ -1004,6 +1020,17 @@ export async function callTool(name, args, context) {
       if (sourceFor(context) !== 'claude') return null;
       const { text } = pick(args, memoSchema);
       outcome = await propose(context, 'board', 'memo', { text: text.replace(/\s+/g, ' ').trim() });
+    } else if (name === 'read_stickers' || name === 'propose_sticker_notes') {
+      if (sourceFor(context) !== 'claude') return null;
+      if (!(context.scopes ?? []).includes(STICKERBOOK_READ)) throw new ToolInputError(NO_STICKERBOOK_READ);
+      if (name === 'read_stickers') {
+        const found = await readStickers(context, pick(args ?? {}, readStickersSchema));
+        if (found.error) throw new ToolInputError(found.error);
+        return found;
+      }
+      const made = await stickerNotesPayload(context, pick(args, stickerNotesSchema));
+      if (made.error) throw new ToolInputError(made.error);
+      outcome = await propose(context, 'stickerbook', 'sticker_notes', made.payload);
     } else if (name === 'read_workouts') {
       if (sourceFor(context) !== 'claude') return null;
       if (!(context.scopes ?? []).includes(WORKOUT_READ)) throw new ToolInputError(NO_WORKOUT_READ);

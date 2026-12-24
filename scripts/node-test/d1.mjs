@@ -18,6 +18,16 @@ export class TestD1 {
       };
     } };
   }
+  /** Like D1: the statements run in one transaction, and a failure undoes them all. */
+  async batch(statements) {
+    this.sqlite.exec('BEGIN');
+    try {
+      const results = [];
+      for (const s of statements) results.push(await s.run());
+      this.sqlite.exec('COMMIT');
+      return results;
+    } catch (error) { this.sqlite.exec('ROLLBACK'); throw error; }
+  }
   close() { this.sqlite.close(); }
 }
 

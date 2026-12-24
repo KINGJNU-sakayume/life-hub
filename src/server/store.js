@@ -16,7 +16,7 @@ const withCurrentDestination = (envelope) =>
   envelope && typeof envelope === 'object' && typeof envelope.destination === 'string'
     ? { ...envelope, destination: canonicalDestinationId(envelope.destination) } : envelope;
 
-function record(row) {
+export function record(row) {
   return {
     id: row.id, destination: canonicalDestinationId(row.destination), source: row.source,
     status: row.status, received_at: row.received_at, reviewed_at: row.reviewed_at,
@@ -169,7 +169,7 @@ export async function issueCardTicket(db, ownerId, candidateId, now) {
 }
 
 /** The ticket row for this owner + candidate, or a 403. Expired tickets never match. */
-async function ticketFor(db, ownerId, candidateId, ticket, at) {
+export async function cardTicketFor(db, ownerId, candidateId, ticket, at) {
   if (typeof ticket !== 'string' || !TICKET_PATTERN.test(ticket)) throw new StoreFailure(403, 'Card ticket is invalid or expired');
   const row = await db.prepare(`SELECT * FROM card_tickets WHERE ticket_hash=? AND owner_id=? AND candidate_id=? AND expires_at>?`)
     .bind(await sha256(ticket), ownerId, candidateId, at).first();
@@ -177,13 +177,13 @@ async function ticketFor(db, ownerId, candidateId, ticket, at) {
   return row;
 }
 
-async function useTicket(db, row, purpose, at) {
+export async function useCardTicket(db, row, purpose, at) {
   const result = await db.prepare(`UPDATE card_tickets SET used_at=?,used_for=? WHERE ticket_hash=? AND used_at IS NULL`)
     .bind(at, purpose, row.ticket_hash).run();
   return result.meta.changes === 1;
 }
 
-async function ownRecord(db, ownerId, id) {
+export async function ownRecord(db, ownerId, id) {
   const row = await db.prepare('SELECT * FROM inbox WHERE owner_id=? AND id=?').bind(ownerId, id).first();
   if (!row) throw new StoreFailure(404, 'Candidate not found');
   return record(row);
@@ -191,19 +191,20 @@ async function ownRecord(db, ownerId, id) {
 
 /** Validates an edited payload with the destination's own adapter; returns its canonical JSON. */
 function checkedPayload(rec, payload) {
+  destinationById(rec.destination)?.checkEdit?.(rec.candidate.payload, payload);
   toDestinationCandidate({ ...rec.candidate, payload });
   return JSON.stringify(payload);
 }
 
 /** Read a card's candidate with its ticket (no state change). */
 export async function readCardCandidate(db, ownerId, id, ticket, at) {
-  await ticketFor(db, ownerId, id, ticket, at);
+  await cardTicketFor(db, ownerId, id, ticket, at);
   return ownRecord(db, ownerId, id);
 }
 
 /** Save the owner's edit of a pending candidate. `revision` must be current (optimistic lock). */
 export async function editCardCandidate(db, ownerId, id, ticket, revision, payload, at) {
-  const t = await ticketFor(db, ownerId, id, ticket, at);
+  const t = await cardTicketFor(db, ownerId, id, ticket, at);
   if (t.used_at) throw new StoreFailure(409, 'This card was already used');
   const rec = await ownRecord(db, ownerId, id);
   if (rec.status !== 'pending') throw new StoreFailure(409, 'Candidate is no longer pending');
@@ -219,7 +220,7 @@ export async function editCardCandidate(db, ownerId, id, ticket, revision, paylo
  * Exactly once per candidate: a repeat with the ticket that approved it returns the same record.
  */
 export async function approveCardCandidate(db, ownerId, id, ticket, revision, { appReview = false } = {}, at) {
-  const t = await ticketFor(db, ownerId, id, ticket, at);
+  const t = await cardTicketFor(db, ownerId, id, ticket, at);
   let rec = await ownRecord(db, ownerId, id);
   if (t.used_at) {
     if (t.used_for === 'approve' && rec.status !== 'pending') return rec;
@@ -229,7 +230,7 @@ export async function approveCardCandidate(db, ownerId, id, ticket, revision, { 
     const result = await db.prepare(`UPDATE inbox SET status='approved',approved_at=?,needs_app_review=?
       WHERE owner_id=? AND id=? AND status='pending' AND revision=?`).bind(at, appReview ? 1 : 0, ownerId, id, revision).run();
     if (result.meta.changes === 1) {
-      await useTicket(db, t, 'approve', at);
+      await useCardTicket(db, t, 'approve', at);
       return ownRecord(db, ownerId, id);
     }
     // Zero rows: someone else got there first. Look again before calling it a conflict.
@@ -239,7 +240,7 @@ export async function approveCardCandidate(db, ownerId, id, ticket, revision, { 
   // or a second open copy of it): the owner's intent is met, so answer with the current record instead of a conflict.
   // A different revision (edited elsewhere) or another outcome (rejected, saved by the app) stays a conflict.
   if (rec.status === 'approved' && rec.revision === revision) {
-    await useTicket(db, t, 'approve', at);
+    await useCardTicket(db, t, 'approve', at);
     return rec;
   }
   throw new StoreFailure(409, rec.status === 'pending' ? 'Candidate changed elsewhere; reload the card' : `Candidate is already ${rec.status}`);
@@ -247,7 +248,7 @@ export async function approveCardCandidate(db, ownerId, id, ticket, revision, { 
 
 /** The owner rejected the pending candidate in the card. Repeats with the same ticket are idempotent. */
 export async function rejectCardCandidate(db, ownerId, id, ticket, at) {
-  const t = await ticketFor(db, ownerId, id, ticket, at);
+  const t = await cardTicketFor(db, ownerId, id, ticket, at);
   let rec = await ownRecord(db, ownerId, id);
   if (t.used_at) {
     if (t.used_for === 'reject' && rec.status === 'rejected') return rec;
@@ -257,14 +258,14 @@ export async function rejectCardCandidate(db, ownerId, id, ticket, at) {
     const result = await db.prepare(`UPDATE inbox SET status='rejected',reviewed_at=? WHERE owner_id=? AND id=? AND status='pending'`)
       .bind(at, ownerId, id).run();
     if (result.meta.changes === 1) {
-      await useTicket(db, t, 'reject', at);
+      await useCardTicket(db, t, 'reject', at);
       return ownRecord(db, ownerId, id);
     }
     rec = await ownRecord(db, ownerId, id);
   }
   // Already rejected (a repeated or overlapping request): same outcome the owner asked for, not a conflict.
   if (rec.status === 'rejected') {
-    await useTicket(db, t, 'reject', at);
+    await useCardTicket(db, t, 'reject', at);
     return rec;
   }
   throw new StoreFailure(409, rec.status === 'pending' ? 'Candidate changed elsewhere; reload the card' : `Candidate is already ${rec.status}`);

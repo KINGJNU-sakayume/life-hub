@@ -31,6 +31,8 @@ import { handleBoardProposal } from '../board/proposals.js';
 import { handleMcpRequest } from '../mcp/protocol.js';
 import { handleInboxRequest } from '../inbox/api.js';
 import { handleSyncRequest } from '../sync/api.js';
+import { handleStickerbookRequest } from '../stickerbook/api.js';
+import { cleanStickers } from '../stickerbook/store.js';
 import { handleSpotify } from '../spotify/routes.js';
 import { pollSpotify } from '../spotify/sync.js';
 import { deleteExpiredTickets } from './store.js';
@@ -126,6 +128,9 @@ function destinationHandler(d) {
         });
       }
       if (!d.scope) return new Response(JSON.stringify({ error: 'Not found' }), { status: 404, headers: JSON_HEADERS });
+      if (d.ownApi) return guard(env, ctx, roles, accepted(d.scope)) ?? handleStickerbookRequest(request, {
+        db: env.DB, ownerId: env.HUB_OWNER_ID, now: () => Date.now(), prefix,
+      });
       return guard(env, ctx, roles, accepted(d.scope)) ?? handleInboxRequest(request, {
         db: env.DB, ownerId: env.HUB_OWNER_ID, now: () => Date.now(), destination: d.id, prefix,
       });
@@ -253,5 +258,7 @@ export default {
     ctx.waitUntil(pollSpotify(env).catch((error) => console.warn('spotify poll failed', error?.message)));
     // Card tickets expire after 7 days; drop them so D1 stays small.
     if (env.DB) ctx.waitUntil(deleteExpiredTickets(env.DB, new Date().toISOString()).catch(() => {}));
+    // 스티커북 pictures of an app that has not looked for 90 days.
+    if (env.DB) ctx.waitUntil(cleanStickers(env.DB, new Date().toISOString()).catch(() => console.warn('sticker cleanup failed')));
   },
 };
