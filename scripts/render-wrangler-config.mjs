@@ -101,6 +101,12 @@ export const FIELDS = Object.freeze([
     hint: 'empty, or the workout app\'s Life Hub callback URL such as https://<user>.github.io/workout/lifehub/ (no query or fragment)',
   },
   {
+    env: 'HUB_STICKERBOOK_REDIRECT_URI', placeholder: 'REPLACE_WITH_YOUR_STICKERBOOK_REDIRECT_URI', optional: true,
+    valid: /^https:\/\/[a-z0-9.-]+(?::\d{1,5})?\/[A-Za-z0-9._~\/-]*$/,
+    normalize: (v) => v.trim(),
+    hint: 'empty, or the 스티커북 app\'s Life Hub callback URL such as https://<user>.github.io/stickerbook/lifehub/ (no query or fragment)',
+  },
+  {
     env: 'HUB_ELOSORTER_REDIRECT_URI', placeholder: 'REPLACE_WITH_YOUR_ELOSORTER_REDIRECT_URI', optional: true,
     valid: /^https:\/\/[a-z0-9.-]+(?::\d{1,5})?\/[A-Za-z0-9._~\/-]*$/,
     normalize: (v) => v.trim(),

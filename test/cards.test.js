@@ -83,6 +83,7 @@ test('resources: every card is a small self-contained mcp-app page with no exter
       ['ui://life-hub/card-letterbookxd.html', 'text/html;profile=mcp-app'],
       ['ui://life-hub/card-decision.html', 'text/html;profile=mcp-app'],
       ['ui://life-hub/card-workout.html', 'text/html;profile=mcp-app'],
+      ['ui://life-hub/card-stickerbook.html', 'text/html;profile=mcp-app'],
       ['ui://life-hub/card-board.html', 'text/html;profile=mcp-app']]);
     for (const { uri } of list.result.resources) {
     const read = await rpc(db, 'resources/read', { uri });
@@ -93,8 +94,8 @@ test('resources: every card is a small self-contained mcp-app page with no exter
     // 409 by itself; the largest card (achievement) is ~25.6 kB.
     assert.ok(Buffer.byteLength(content.text) < 27000, `card is ${Buffer.byteLength(content.text)} bytes`);
     assert.match(content.text, /^<!doctype html>/);
-    // No remote code, styles, images or network calls.
-    assert.doesNotMatch(content.text, /<script[^>]+src=|<link[^>]+href=|<img|url\(|@import|fetch\(|XMLHttpRequest|WebSocket|EventSource/);
+    // No remote code, styles, images or network calls. A picture may only be a JPEG that came with the tool result.
+    assert.doesNotMatch(content.text, /<script[^>]+src=|<link[^>]+href=|<img(?! src="data:image\/jpeg;base64,)|url\(|@import|fetch\(|XMLHttpRequest|WebSocket|EventSource/);
     assert.match(content.text, /ui\/initialize/);
     // The card answers host requests (liveness ping) and talks only after the handshake, like the SDK's App.
     assert.match(content.text, /m\.method==='ping'/);

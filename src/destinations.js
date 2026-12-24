@@ -32,6 +32,9 @@
  * It never uploads tiles of its own, so it has no `board:board` scope. Its base scope is `board:read`, so grants from
  * stages B1–B3 keep reading tiles; its inbox answers 403 insufficient_scope until it reconnects.
  *
+ * `ownApi: true` (스티커북) replaces the inbox API with the app's own one (src/server/index.js), and `checkEdit(before, after)`
+ * throws when a card edit changes something the owner may not change there.
+ *
  * Optional `legacy` keeps a renamed app working under its old names: `ids` (stored destination / board app names
  * and token roles), `paths` (OAuth resources and routes served by the same handler), `redirectVars` and
  * `localRedirectVars` (old deploy variables, read as fallbacks and still given a profile) and `keyName` (the name
@@ -49,6 +52,7 @@ import { toDiaryrouletteCandidate } from './adapters/diaryroulette.js';
 import { toBoardCandidate } from './adapters/board.js';
 import { toDecisionCandidate } from './adapters/decision.js';
 import { toWorkoutCandidate } from './adapters/workout.js';
+import { toStickerbookCandidate, checkStickerEdit } from './adapters/stickerbook.js';
 
 export const DESTINATIONS = Object.freeze([
   {
@@ -158,6 +162,14 @@ export const DESTINATIONS = Object.freeze([
     // The last 8 weeks of workouts and the routines, which Claude may read with its own scope (`workout:read`).
     sync: { scope: 'workout:sync' },
     grants: '최근 8주 <strong>운동 기록·메모·루틴 요약을 보관</strong>하고, Claude 대화 카드에서 <strong>승인한 운동 계획을 가져오고</strong>, 적용한 결과를 돌려보낼 수 있어요.',
+  },
+  {
+    id: 'stickerbook', app: '스티커북', role: 'stickerbook', path: '/stickerbook', scope: 'stickerbook:inbox',
+    redirectVar: 'HUB_STICKERBOOK_REDIRECT_URI', types: ['sticker_notes'], adapter: toStickerbookCandidate, label: 'stickerbook',
+    // An iPhone app (docs/P3_STICKERBOOK.md) with its own API (src/stickerbook/api.js) instead of the inbox API: one card holds
+    // many stickers, and approving takes only those still waiting. `checkEdit` keeps a card's stickers fixed.
+    card: { approve: true }, cardOnly: true, boardTiles: false, ownApi: true, checkEdit: checkStickerEdit,
+    grants: '설명을 부탁한 스티커의 <strong>줄인 그림·이름·한마디·날짜·동네를 맡기고</strong>, Claude 대화 카드에서 <strong>승인한 설명을 가져갈</strong> 수 있어요. 가져간 스티커의 그림은 Life Hub에서 지워져요.',
   },
   {
     // Sync-only: no inbox, candidates or card. The session lives on this Hub's private database.

@@ -68,7 +68,9 @@ textarea{min-height:76px;padding:10px 12px;resize:vertical}
  * { message, later } (something the app would still ask: offer 「수정」 or approve with a last check in the app).
  * Also optional: noEdit / approveLabel (a body without 「수정」, e.g. the roulette), foot(c, h) → footer HTML or null,
  * cardOnly: what to say instead of 「앱에서 검토」 when the card cannot approve (an app without a review screen),
- * mount(root, c, h) after each view render (animations), afterApprove(c, open) once an approval went through.
+ * mount(root, c, h) after each view render (animations), afterApprove(c, open) once an approval went through,
+ * act(name, button, c, x) for the body's own buttons: x.mode('item') edits inside the view, x.save(payload, live) stores an
+ * edit, x.error(element, message). The body sees h.mode, h.busy, h.can (the owner may still decide here) and h.thumbs.
  */
 const RUNTIME = String.raw`
 (function(){
@@ -93,7 +95,7 @@ var H={esc:esc,appLink:function(t,path){return appLink(t,path);},
 };
 var PILL={pending:['검토 대기','p-wait'],edited:['수정함','p-edit'],editing:['수정 중','p-edit'],busy:['처리 중…','p-edit'],approved:['승인됨','p-ok'],review:['확인 필요','p-warn'],
   confirmed:['저장됨','p-done'],rejected:['거절됨','p-off'],error:['다시 확인','p-err'],drawn:['오늘의 미션','p-ok']};
-function pill(){var c=S.card;if(S.error)return PILL.error;if(S.busy)return PILL.busy;if(S.mode==='edit')return PILL.editing;
+function pill(){var c=S.card;if(S.error)return PILL.error;if(S.busy)return PILL.busy;if(S.mode==='edit'||S.mode==='item')return PILL.editing;
   if(c.status==='pending')return c.revision>0?PILL.edited:PILL.pending;if(c.status==='approved')return c.needs_app_review?PILL.review:PILL.approved;return PILL[c.status]||PILL.pending;}
 function bt(cls,act,txt,x){return '<button type="button" class="'+cls+'" data-act="'+act+'"'+(x||'')+'>'+txt+'</button>';}
 function fl(t){return '<div class="foot"><p class="fl">'+t+'</p></div>';}
@@ -120,7 +122,7 @@ function callout(){var c=S.card;
   return '';}
 function render(){
   if(!S.card){root.innerHTML='<div class="card" aria-busy="true"><p class="meta">카드를 불러오는 중…</p></div>';return;}
-  var c=S.card,p=pill();
+  var c=S.card,p=pill();H.mode=S.mode;H.busy=S.busy;H.can=!!S.ticket&&c.approve==='ok'&&c.status==='pending'&&S.error!=='expired'&&S.error!=='conflict';
   root.innerHTML='<section class="card'+(c.status==='rejected'?' off':'')+'" aria-label="'+esc(c.label)+' 후보"><div class="head"><span class="eyebrow">'+esc(c.label)+' <span class="app">· '+esc(c.app)+'</span></span><span class="pill '+p[1]+'">'+p[0]+'</span></div>'+
     (S.mode==='edit'?'<form id="ef" novalidate>'+B.edit(c,H)+'</form>':B.view(c,H))+callout()+footer()+'</section><p class="sr" role="status" aria-live="polite">'+esc(S.live)+'</p>';
   if(S.mode==='edit'&&B.bind)B.bind(root.querySelector('#ef'),c,H);
@@ -130,6 +132,7 @@ function take(result){
   if(!result)return;
   var sc=result.structuredContent||{}, m=(result._meta||{})['life-hub/card'];
   if(m&&typeof m.ticket==='string')S.ticket=m.ticket;
+  if(m&&m.thumbs)H.thumbs=m.thumbs;
   if(result.isError){S.error=sc.error==='expired'||sc.error==='conflict'?sc.error:((result.content&&result.content[0]&&result.content[0].text)||'처리하지 못했어요.');return;}
   if(sc.card){S.card=sc.card;S.error=null;}
 }
@@ -182,6 +185,7 @@ root.addEventListener('click',function(e){
       v[g.dataset.chips]=g.dataset.multi?[].map.call(on,function(x){return x.dataset.value;}):(on[0]?on[0].dataset.value:'');});
     var payload=B.read(v,S.card);if(typeof payload==='string'){showEditError(f,payload);return;}
     S.mode='view';act('card_edit',{revision:S.card.revision,payload:payload},'수정했어요.');}
+  else if(B.act)B.act(a,b,S.card,{mode:function(m){S.mode=m;S.error=null;render();},save:function(p,live){act('card_edit',{revision:S.card.revision,payload:p},live);},error:showEditError});
 });
 var ready=false, queued=null;
 function answer(id,result,error){post(error?{jsonrpc:'2.0',id:id,error:error}:{jsonrpc:'2.0',id:id,result:result});}
