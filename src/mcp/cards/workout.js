@@ -1,6 +1,7 @@
 /**
  * Workout plan card body: the routine as it will be after approval, each changed exercise with the numbers the app
  * would show today (`before`, attached by the Hub, never by the model), and every exercise that leaves the routine.
+ * A running goal (`run_plan`) shows its sections against the last run.
  * The workout app has no review screen, so the card never offers "check in the app".
  */
 import { cardDocument } from './shell.js';
@@ -28,16 +29,29 @@ function row(h,e,b){var now=nums(e),was=b?nums(b):'',rest=b&&!cardio(e)&&b.rest!
     (rest?'<p class="was">쉬는 시간 '+b.rest+'초에서 '+e.rest+'초로</p>':'')+
     (e.rule?'<p class="say">'+e.rule.set+'세트에서 '+e.rule.below+(e.load==='time'?'초':'회')+' 미만이면 남은 세트는 '+h.esc((free(e)?'':e.rule.weight+' kg ')+e.rule.reps+(e.load==='time'?'초':'회'))+'</p>':'')+
     (e.note?'<p class="say">'+h.esc(e.note)+'</p>':'')+'</li>';}
+var isRun=function(p){return Array.isArray(p.sections);};
+var pace=function(s){return (s.speed!=null?s.speed.toFixed(1)+' km/h, ':'')+(s.incline!=null?'경사 '+s.incline+'%, ':'')+Math.round(s.seconds/60)+'분';};
+function runView(p,h){var sum=function(f){return p.sections.reduce(function(a,s){return a+f(s);},0);};
+  return '<div><h2>러닝</h2><p class="meta">'+sum(function(s){return s.seconds;})/60+'분, '+sum(function(s){return s.speed*s.seconds/3600;}).toFixed(1)+' km</p></div><ul class="ex">'+
+    p.sections.map(function(s,i){var b=(p.before||[])[i],was=b?pace(b):'',same=was===pace(s);
+      return '<li'+(same?' class="same"':'')+'><div class="r"><b>'+h.esc(s.name)+'</b><span class="n">'+h.esc(pace(s))+'</span></div>'+(was&&!same?'<p class="was">지난번 '+h.esc(was)+'</p>':'')+'</li>';}).join('')+
+    (p.note?'<li><p class="say">'+h.esc(p.note)+'</p></li>':'')+'</ul>';}
+function runEdit(p,h){return p.sections.map(function(s,i){var f=function(name,label,v){return h.input(i+'-'+name,label,v,{max:6}).replace('type="text"','type="text" inputmode="decimal"');};
+  return '<fieldset><legend>'+h.esc(s.name)+'</legend><div class="nums">'+f('min','시간 (분)',s.seconds/60)+f('speed','속도 (km/h)',s.speed)+(s.incline!=null?f('incline','경사 (%)',s.incline):'')+'</div></fieldset>';}).join('');}
+function runRead(v,p){var out=JSON.parse(JSON.stringify(p)),bad='';
+  out.sections.forEach(function(s,i){var min=n(v[i+'-min']);s.seconds=min*60;s.speed=n(v[i+'-speed']);if(s.incline!=null)s.incline=n(v[i+'-incline']);
+    if(!(min>=1&&min<=99&&min%1===0&&s.speed>=0.1&&s.speed<=40&&(s.incline==null||(s.incline>=0&&s.incline<=40))))bad=bad||s.name;});
+  return bad?bad+'의 숫자를 확인해 주세요. 시간은 1분부터 99분까지예요.':out;}
 function n(v){if(v===''||v==null)return NaN;var x=Number(v);return isFinite(x)?x:NaN;}
 return {
   cardOnly:'승인은 카드에서만 해요. 계획을 다시 보내 달라고 하면 새 카드가 와요.',
-  view:function(c,h){var p=c.payload,gone=p.before.filter(function(b){return !byId(p.exercises,b.exercise_id);});
+  view:function(c,h){if(isRun(c.payload))return runView(c.payload,h);var p=c.payload,gone=p.before.filter(function(b){return !byId(p.exercises,b.exercise_id);});
     return '<div><h2>'+h.esc(p.routine_name)+'</h2></div><ul class="ex">'+p.exercises.map(function(e){return row(h,e,byId(p.before,e.exercise_id));}).join('')+
       gone.map(function(b){return '<li class="gone"><div class="r"><b>'+h.esc(b.name)+'</b><span class="n">빼기</span></div></li>';}).join('')+'</ul>';},
-  edit:function(c,h){return c.payload.exercises.map(function(e,i){return '<fieldset><legend>'+h.esc(e.name)+'</legend>'+groups(e.sets).map(function(g,j){var k=i+'-'+j+'-',s=g.s,f=function(name,label,v){return h.input(k+name,label,v,{max:6}).replace('type="text"','type="text" inputmode="decimal"');};
+  edit:function(c,h){if(isRun(c.payload))return runEdit(c.payload,h);return c.payload.exercises.map(function(e,i){return '<fieldset><legend>'+h.esc(e.name)+'</legend>'+groups(e.sets).map(function(g,j){var k=i+'-'+j+'-',s=g.s,f=function(name,label,v){return h.input(k+name,label,v,{max:6}).replace('type="text"','type="text" inputmode="decimal"');};
       return '<div class="nums">'+(cardio(e)?f('min','시간 (분)',Math.round(s.reps/60*10)/10)+(s.incline!=null?f('incline','경사 (%)',s.incline):'')+(s.speed!=null?f('speed','속도 (km/h)',s.speed):''):
         (free(e)?'':f('weight','무게 (kg)',s.weight==null?'':s.weight))+f('reps',e.load==='time'?'초':'횟수',s.reps)+f('sets','세트',g.n))+'</div>';}).join('')+'</fieldset>';}).join('');},
-  read:function(v,c){var out=JSON.parse(JSON.stringify(c.payload)),bad='';
+  read:function(v,c){if(isRun(c.payload))return runRead(v,c.payload);var out=JSON.parse(JSON.stringify(c.payload)),bad='';
     out.exercises.forEach(function(e,i){var sets=[];groups(e.sets).forEach(function(g,j){var k=i+'-'+j+'-',s=JSON.parse(JSON.stringify(g.s)),count=1;
       if(cardio(e)){s.reps=Math.round(n(v[k+'min'])*60);if(s.incline!=null)s.incline=n(v[k+'incline']);if(s.speed!=null)s.speed=n(v[k+'speed']);if(!(s.incline==null||s.incline>=0)||!(s.speed==null||s.speed>0))bad=bad||e.name;}
       else{if(!free(e)){s.weight=v[k+'weight']===''?null:n(v[k+'weight']);if(s.weight!==null&&!(s.weight>0&&s.weight<=1000))bad=bad||e.name;}s.reps=n(v[k+'reps']);count=n(v[k+'sets']);}
@@ -45,7 +59,8 @@ return {
       while(count-->0)sets.push(s);});
       e.sets=sets;});
     return bad?bad+'의 숫자를 확인해 주세요.':out;},
-  foot:function(c,h){if(c.status==='approved')return '<div class="foot"><p class="fl">승인했어요. 다음에 workout 앱을 열면 루틴이 바뀌어요.</p></div>';
+  foot:function(c,h){if(isRun(c.payload)){var say={approved:'승인했어요. 다음에 workout 앱을 열면 러닝 목표가 들어가요.',confirmed:'러닝 목표를 넣었어요.',rejected:'러닝 목표는 그대로예요.'}[c.status];return say?'<div class="foot"><p class="fl">'+say+'</p></div>':null;}
+    if(c.status==='approved')return '<div class="foot"><p class="fl">승인했어요. 다음에 workout 앱을 열면 루틴이 바뀌어요.</p></div>';
     if(c.status==='confirmed')return '<div class="foot"><p class="fl">루틴을 바꿨어요.</p></div>';if(c.status==='rejected')return '<div class="foot"><p class="fl">루틴은 그대로예요.</p></div>';return null;}
 };})();
 `;
