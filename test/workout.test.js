@@ -242,3 +242,121 @@ test('card: before and after, what leaves the routine, and the owner\'s numbers'
     assert.ok(!body.view({ payload: nasty }, h).includes('<img'));
   });
 });
+
+// Running goals
+
+const RUN_DOC = { ...DOC,
+  exercises: [...DOC.exercises, { id: 'indoor-run', name: '실내 달리기', part: '유산소', load: 'cardio', step: 0, fields: ['speed'] }],
+  run: { goal: { sections: [{ name: '걷기', seconds: 300, speed: 5 }] } },
+  records: [
+    { id: 'old-run', kind: 'run', date: '2026-10-20', exercises: [], memos: [] },
+    { id: 'run', kind: 'run', date: '2026-10-30', exercises: [{ exerciseId: 'indoor-run', name: '실내 달리기', load: 'cardio', sets: [
+      { name: '걷기', weight: null, reps: 300, speed: 5 }, { name: '달리기', weight: null, reps: 900, speed: 8 }, { name: '걷기', weight: null, reps: 300, speed: 5 }] }], memos: [] },
+    { id: 'walk', kind: 'cardio', date: '2026-11-01', exercises: [{ exerciseId: 'cycle', name: '사이클', load: 'cardio', sets: [{ weight: null, reps: 3600 }] }], memos: [] },
+  ],
+};
+const RUN = { sections: [{ name: '걷기', minutes: 5, speed: 5 }, { name: '달리기', minutes: 20, speed: 8 }, { name: '걷기', minutes: 5, speed: 5 }], note: '지난번보다 달리는 시간을 5분 늘렸어요.' };
+
+test('propose_run_plan: the Hub attaches the last run; only Claude with workout:read', async () => {
+  await withDb(async (db) => {
+    const r = await callTool('propose_run_plan', RUN, ctx(db));
+    assert.equal(r.isError, undefined, JSON.stringify(r));
+    const { payload, label, approve } = r.structuredContent.card;
+    assert.equal(label, '러닝 목표');
+    assert.equal(approve, 'ok');
+    assert.deepEqual(payload.sections, [{ name: '걷기', seconds: 300, speed: 5 }, { name: '달리기', seconds: 1200, speed: 8 }, { name: '걷기', seconds: 300, speed: 5 }]);
+    assert.deepEqual(payload.before[1], { name: '달리기', seconds: 900, speed: 8 });
+    assert.equal(payload.note, RUN.note);
+    assert.match(r.content[0].text, /next run/);
+    assert.equal(await callTool('propose_run_plan', RUN, ctx(db, { source: 'chatgpt' })), null);
+    assert.equal((await callTool('propose_run_plan', RUN, ctx(db, { scopes: ['hub:propose'] }))).isError, true);
+    const read = JSON.parse((await callTool('read_workouts', {}, ctx(db))).content[1].text);
+    assert.deepEqual(read.run, RUN_DOC.run);
+  }, RUN_DOC);
+  // No run with numbers yet: nothing to compare with.
+  await withDb(async (db) => {
+    const r = await callTool('propose_run_plan', RUN, ctx(db));
+    assert.equal(r.structuredContent.card.payload.before, undefined);
+  }, { ...RUN_DOC, records: RUN_DOC.records.slice(0, 1) });
+});
+
+test('a section whose speed was changed on the way is one section of the last run', async () => {
+  const sets = [{ name: '걷기', weight: null, reps: 300, speed: 5 }, { name: '달리기', weight: null, reps: 300, speed: 8 }, { name: '달리기', weight: null, reps: 600, speed: 8.6 }, { name: '걷기', weight: null, reps: 300, speed: 5 }];
+  const run = RUN_DOC.records[1];
+  const doc = { ...RUN_DOC, records: [{ ...run, exercises: [{ ...run.exercises[0], sets }] }] };
+  await withDb(async (db) => {
+    const { payload } = (await callTool('propose_run_plan', RUN, ctx(db))).structuredContent.card;
+    assert.deepEqual(payload.before, [{ name: '걷기', seconds: 300, speed: 5 }, { name: '달리기', seconds: 900, speed: 8.4 }, { name: '걷기', seconds: 300, speed: 5 }]);
+    // Two running sections in a row are asked for: then the last run is left as the app sent it.
+    const two = { sections: [RUN.sections[0], { ...RUN.sections[1], minutes: 5 }, RUN.sections[1]] };
+    assert.equal((await callTool('propose_run_plan', two, ctx(db))).structuredContent.card.payload.before.length, 4);
+  }, doc);
+});
+
+test('propose_run_plan refuses what the app could not use', async () => {
+  await withDb(async (db) => {
+    const one = (patch) => ({ sections: [{ ...RUN.sections[0], ...patch }] });
+    for (const [plan, why] of [
+      [{ sections: [] }, /validation/], [one({ minutes: 0 }), /validation/], [one({ minutes: 100 }), /validation/], [one({ minutes: 2.5 }), /integer/],
+      [one({ speed: 0 }), /validation/], [one({ name: '가'.repeat(21) }), /validation/], [one({ pace: 6 }), /Unknown field/],
+      [one({ incline: 3 }), /does not set an incline/], [{ ...RUN, before: [] }, /Unknown field/],
+    ]) {
+      const r = await callTool('propose_run_plan', plan, ctx(db));
+      assert.equal(r.isError, true, JSON.stringify(plan));
+      assert.match(r.content[0].text, why);
+    }
+  }, RUN_DOC);
+  const fields = RUN_DOC.exercises.map((e) => (e.id === 'indoor-run' ? { ...e, fields: ['incline', 'speed'] } : e));
+  await withDb(async (db) => {
+    const r = await callTool('propose_run_plan', { sections: [{ ...RUN.sections[0], incline: 3 }] }, ctx(db));
+    assert.equal(r.structuredContent.card.payload.sections[0].incline, 3);
+  }, { ...RUN_DOC, exercises: fields });
+});
+
+test('a running goal: edited and approved in the card, read by the app, and wanted again later', async () => {
+  await withDb(async (db) => {
+    const r = await callTool('propose_run_plan', RUN, ctx(db));
+    assert.equal((await callTool('propose_run_plan', RUN, ctx(db))).structuredContent.duplicate, true);
+    const ref = { candidate_id: r.structuredContent.candidate_id, ticket: r._meta['life-hub/card'].ticket };
+    const { payload } = r.structuredContent.card;
+    const body = cardBody();
+    const html = body.view({ payload, status: 'pending' }, h);
+    assert.match(html, /30분, 3\.5 km/);
+    assert.match(html, /8\.0 km\/h, 20분/);
+    assert.match(html, /지난번 8\.0 km\/h, 15분/);
+    assert.equal(html.match(/class="same"/g).length, 2);
+    assert.match(html, /지난번보다 달리는 시간을 5분 늘렸어요/);
+    assert.match(body.edit({ payload }, h), /name="1-min" value="20"/);
+    const values = { '0-min': '5', '0-speed': '5', '1-min': '18', '1-speed': '8.5', '2-min': '5', '2-speed': '5' };
+    const changed = JSON.parse(JSON.stringify(body.read(values, { payload })));
+    assert.deepEqual(changed.sections[1], { name: '달리기', seconds: 1080, speed: 8.5 });
+    for (const bad of [{ '1-min': '2.5' }, { '1-min': '' }, { '1-speed': '0' }, { '1-min': '120' }]) assert.equal(typeof body.read({ ...values, ...bad }, { payload }), 'string');
+    for (const status of ['approved', 'confirmed', 'rejected']) assert.doesNotMatch(body.foot({ payload, status }, h), /루틴/);
+    const nasty = { sections: [{ name: '<img src=x>', seconds: 60, speed: 5 }], note: '<img src=x>' };
+    assert.ok(!body.view({ payload: nasty }, h).includes('<img'));
+
+    const edited = await callTool('card_edit', { ...ref, revision: 0, payload: changed }, ctx(db));
+    assert.equal(edited.isError, undefined, JSON.stringify(edited));
+    await callTool('card_approve', { ...ref, revision: edited.structuredContent.card.revision }, ctx(db));
+    const [got] = (await inbox(db, 'GET', '/candidates?status=approved')).body.candidates;
+    assert.equal(got.candidate.candidate_type, 'run_plan');
+    assert.equal(got.final_candidate.payload.sections[1].seconds, 1080);
+    const receipt = await inbox(db, 'POST', '/receipts', { key: got.key, entity_type: 'run_plan', entity_id: 'lh-' + got.key.replace(/[^A-Za-z0-9_-]/g, '-') });
+    assert.equal(receipt.body.candidate.status, 'confirmed', JSON.stringify(receipt));
+    const again = await callTool('propose_run_plan', RUN, ctx(db));
+    assert.equal(again.structuredContent.status, 'pending');
+  }, RUN_DOC);
+});
+
+test('running goal contract: only its own fields, whole minutes, and only from Claude', () => {
+  const section = { name: '걷기', seconds: 300, speed: 5 };
+  const hub = (payload, source = 'claude') => ({
+    hub_version: 1, destination: 'workout', source, source_ref: source + '-mcp:2026-11-02', idempotency_key: 'mcp-' + 'b'.repeat(40),
+    created_at: '2026-11-02T01:00:00.000Z', candidate_type: 'run_plan', payload,
+  });
+  assert.ok(toWorkoutCandidate(hub({ sections: [section] })));
+  assert.ok(toWorkoutCandidate(hub({ sections: [section], before: [{ seconds: 725 }], note: '천천히.' })), 'an old run may have no name or speed');
+  for (const bad of [hub({ sections: [section] }, 'codex'), hub({ sections: [{ ...section, seconds: 90 }] }), hub({ sections: [{ ...section, heart: 1 }] }),
+    hub({ sections: Array(21).fill(section) }), hub({ sections: [section], extra: 1 }), hub({ sections: [{ name: '걷기', seconds: 300 }] }), hub({ sections: [section], note: 'a'.repeat(201) })])
+    assert.throws(() => toWorkoutCandidate(bad), (e) => ADAPTER_ERROR.test(e.message));
+});

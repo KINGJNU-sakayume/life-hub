@@ -156,12 +156,12 @@ export const DESTINATIONS = Object.freeze([
   },
   {
     id: 'workout', app: 'workout', role: 'workout', path: '/workout', scope: 'workout:inbox',
-    redirectVar: 'HUB_WORKOUT_REDIRECT_URI', types: ['workout_plan'], adapter: toWorkoutCandidate, label: 'workout',
+    redirectVar: 'HUB_WORKOUT_REDIRECT_URI', types: ['workout_plan', 'run_plan'], adapter: toWorkoutCandidate, label: 'workout',
     // An iPhone app (docs/P3_WORKOUT.md): plans are approved only in Claude cards; the app applies `approved` ones.
     card: { approve: true }, cardOnly: true, boardTiles: false,
     // The last 8 weeks of workouts and the routines, which Claude may read with its own scope (`workout:read`).
     sync: { scope: 'workout:sync' },
-    grants: '최근 8주 <strong>운동 기록·메모·루틴 요약을 보관</strong>하고, Claude 대화 카드에서 <strong>승인한 운동 계획을 가져오고</strong>, 적용한 결과를 돌려보낼 수 있어요.',
+    grants: '최근 8주 <strong>운동 기록·메모·루틴 요약을 보관</strong>하고, Claude 대화 카드에서 <strong>승인한 운동 계획과 러닝 목표를 가져오고</strong>, 적용한 결과를 돌려보낼 수 있어요.',
   },
   {
     id: 'stickerbook', app: '스티커북', role: 'stickerbook', path: '/stickerbook', scope: 'stickerbook:inbox',

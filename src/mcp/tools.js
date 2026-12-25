@@ -19,7 +19,9 @@ import { KYEOKYEOI_EMOTIONS } from '../adapters/kyeokyeoi.js';
 import { diaryDate, MISSION_ID } from '../adapters/diaryroulette.js';
 import { destinationById, ADAPTER_ERROR } from '../destinations.js';
 import { READING_PREVIEW_URI } from './reading-widget.js';
-import { readWorkouts, workoutPlanPayload, READ_WORKOUTS, PROPOSE_WORKOUT_PLAN, readWorkoutsSchema, workoutPlanSchema, WORKOUT_READ } from './workout.js';
+import {
+  readWorkouts, workoutPlanPayload, runPlanPayload, READ_WORKOUTS, PROPOSE_WORKOUT_PLAN, PROPOSE_RUN_PLAN, readWorkoutsSchema, workoutPlanSchema, runPlanSchema, WORKOUT_READ,
+} from './workout.js';
 import {
   readStickers, stickerNotesPayload, READ_STICKERS, PROPOSE_STICKER_NOTES, readStickersSchema, stickerNotesSchema, STICKERBOOK_READ,
 } from './stickerbook.js';
@@ -449,6 +451,7 @@ export const TOOLS = Object.freeze([
   },
   READ_WORKOUTS,
   { ...PROPOSE_WORKOUT_PLAN, annotations: WRITE },
+  { ...PROPOSE_RUN_PLAN, annotations: WRITE },
   READ_STICKERS,
   { ...PROPOSE_STICKER_NOTES, annotations: WRITE },
 ]);
@@ -483,9 +486,9 @@ const PROPOSE_DESTINATION = Object.freeze({
   propose_food_meal: 'food', propose_food_wish: 'food', propose_album_listening: 'music', review_listening: 'music', propose_activity_record: 'achievement', propose_achievement: 'achievement',
   propose_reading_record: 'letterbookxd', propose_book_entry: 'letterbookxd', propose_station_visit: 'sub', propose_station_draw: 'sub', propose_media_progress: 'animan',
   propose_memory: 'kyeokyeoi', propose_region_visit: 'kyeokyeoi', propose_daily_mission: 'diaryroulette', propose_board_memo: 'board',
-  propose_forecast: 'decision', propose_forecast_revision: 'decision', propose_workout_plan: 'workout', propose_sticker_notes: 'stickerbook',
+  propose_forecast: 'decision', propose_forecast_revision: 'decision', propose_workout_plan: 'workout', propose_run_plan: 'workout', propose_sticker_notes: 'stickerbook',
 });
-const CLAUDE_ONLY = new Set(['propose_board_memo', 'propose_book_entry', 'read_workouts', 'propose_workout_plan', 'read_stickers', 'propose_sticker_notes']);
+const CLAUDE_ONLY = new Set(['propose_board_memo', 'propose_book_entry', 'read_workouts', 'propose_workout_plan', 'propose_run_plan', 'read_stickers', 'propose_sticker_notes']);
 /** Cards are a Claude feature for now; the card may approve only with an explicit hub:approve grant. */
 const isClaude = (context) => (context.source ?? 'claude') === 'claude';
 export const canUseCards = (context) => isClaude(context) && (context.scopes ?? []).includes(HUB_APPROVE);
@@ -789,9 +792,9 @@ async function propose(context, destination, candidateType, payload, extra) {
     idempotency_key: await idempotencyKey(destination, candidateType, payload, source),
     created_at: createdAt, candidate_type: candidateType, payload,
   };
-  // The same change to a routine may be wanted again after an earlier one was rejected or applied, so only a plan
+  // The same change to a routine, or the same running goal, may be wanted again after an earlier one was rejected or applied, so only a plan
   // that is still open counts as a duplicate.
-  if (candidateType === 'workout_plan') {
+  if (candidateType === 'workout_plan' || candidateType === 'run_plan') {
     for (let round = 1; ; round++) {
       const earlier = await findCandidateByKey(context.db, context.ownerId, destination, source, envelope.idempotency_key);
       if (!earlier || ['pending', 'approved'].includes(earlier.status)) break;
@@ -1043,6 +1046,13 @@ export async function callTool(name, args, context) {
       if (built.error) throw new ToolInputError(built.error);
       outcome = await propose(context, 'workout', 'workout_plan', built.payload);
       outcome.text = outcome.text.replace(pendingNote('workout'), 'It is a PENDING proposal: the routine changes only after the owner approves it in the card and opens the workout app.');
+    } else if (name === 'propose_run_plan') {
+      if (sourceFor(context) !== 'claude') return null;
+      if (!(context.scopes ?? []).includes(WORKOUT_READ)) throw new ToolInputError(NO_WORKOUT_READ);
+      const built = await runPlanPayload(context, pick(args, runPlanSchema));
+      if (built.error) throw new ToolInputError(built.error);
+      outcome = await propose(context, 'workout', 'run_plan', built.payload);
+      outcome.text = outcome.text.replace(pendingNote('workout'), 'It is a PENDING proposal: it becomes the goal of the next run only after the owner approves it in the card and opens the workout app.');
     } else if (name === 'propose_daily_mission') {
       pick(args ?? {}, { required: [], properties: {} });
       outcome = await proposeDailyMission(context);

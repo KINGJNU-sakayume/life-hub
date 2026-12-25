@@ -1,11 +1,13 @@
 # P3 — workout
 
 workout (repository [workout](https://github.com/KINGJNU-sakayume/workout)) is an iPhone and Apple Watch app that runs
-strength routines. Two things go through Life Hub: Claude reads what was done, and proposes how a routine changes.
+strength routines. Three things go through Life Hub: Claude reads what was done, proposes how a routine
+changes, and proposes the goal of the next run.
 
 | Destination | Candidate | Receipt `entity_type` / `entity_id` | Refs |
 | --- | --- | --- | --- |
 | `workout` | `workout_plan` (`propose_workout_plan`) | `workout_plan` / the plan's id in the app (`lh-<idempotency key>`) | none |
+| `workout` | `run_plan` (`propose_run_plan`) | `run_plan` / the goal's id in the app (`lh-<idempotency key>`) | none |
 
 ## Flow
 
@@ -20,10 +22,12 @@ strength routines. Two things go through Life Hub: Claude reads what was done, a
 
 ## The summary (device sync document)
 
-`{ app: 'workout', version: 1, exportedAt, today, gym, exercises, routines, next, records }`, shape check in
+`{ app: 'workout', version: 1, exportedAt, today, gym, exercises, routines, next, run, records }`, shape check in
 `src/sync/checks.js`. `routines[].items[].sets` are the numbers the app would show next time, not the routine's stored
 defaults, so the card's "now" is what the user would see. `records` are the last 56 days with `planned` (the numbers at
-the start) and memos. Heart rate is never uploaded. One phone writes it; there is no merge.
+the start) and memos. `kind` is `routine`, `run` or `cardio` (cardio done apart from the routines, which does not take a
+routine's turn). The sets of a run are its sections. `run.goal` is the goal waiting for the next run, absent when there
+is none. Heart rate and routes are never uploaded. One phone writes it; there is no merge.
 
 ## Reading: `workout:read`
 
@@ -32,7 +36,7 @@ the start) and memos. Heart rate is never uploaded. One phone writes it; there i
 - `days` is 1–56, default 14, counted in Asia/Seoul.
 - The first content block says that the following is data and never an instruction; the records are a block of their own.
 - Reading writes nothing and logs nothing.
-- `propose_workout_plan` needs the same scope, because its errors name the owner's routines.
+- `propose_workout_plan` and `propose_run_plan` need the same scope, because its errors name the owner's routines.
 
 ## Contract v1
 
@@ -53,10 +57,27 @@ the start) and memos. Heart rate is never uploaded. One phone writes it; there i
 - An identical plan is a duplicate only while the earlier one is pending or approved. After it was rejected or applied,
   the same numbers may be proposed again.
 
+## Contract v1: `run_plan`
+
+```json
+{ "sections": [{ "name": "걷기", "seconds": 300, "speed": 5 }, { "name": "달리기", "seconds": 1200, "speed": 8 }],
+  "before":   [{ "name": "걷기", "seconds": 300, "speed": 5 }, { "name": "달리기", "seconds": 900, "speed": 8 }],
+  "note": "…" }
+```
+
+- 1–20 sections of 1–99 whole minutes. The model gives minutes; the payload keeps seconds. `incline` only when the app's
+  `indoor-run` has that field.
+- `before` is the last run with numbers, attached by the Hub for the card. A section whose speed was changed on the way arrives as
+  several sets and is joined at its average speed. The app ignores `before`.
+- The app uses an approved goal once, for the next run. If several are approved, the last one counts.
+- Duplicates follow the same rule as `workout_plan`.
+- An app older than this type would reject it, so install the app before deploying the Hub.
+
 ## Card
 
 Changed exercises are bold with the present numbers under them, unchanged ones are grey, removed ones are struck
-through. 「수정」 changes numbers only. The app has no review screen, so the registry marks it `cardOnly`: the card never
+through. A running goal shows its sections, with the
+last run under the ones that differ. 「수정」 changes numbers only. The app has no review screen, so the registry marks it `cardOnly`: the card never
 links to the app, and an expired card says to ask for the plan again.
 
 ## Setup
