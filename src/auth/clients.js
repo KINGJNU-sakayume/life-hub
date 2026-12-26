@@ -54,6 +54,8 @@ export const SCOPES = Object.freeze({
   WORKOUT_READ: 'workout:read',
   /** Claude sees the stickers waiting for a description, with their pictures (docs/P3_STICKERBOOK.md). Claude only, opt-in at consent. */
   STICKERBOOK_READ: 'stickerbook:read',
+  /** Claude reads the recent records of every app together (docs/P9_RECAP.md); workouts only with `workout:read` too. Claude only, opt-in at consent. */
+  RECAP_READ: 'recap:read',
   // Per-destination proposal scopes from earlier grants; still honored.
   PROPOSE: 'food:propose', KYEOKYEOI_PROPOSE: 'kyeokyeoi:propose',
   INBOX: 'food:inbox', KYEOKYEOI_INBOX: 'kyeokyeoi:inbox', MUSIC_INBOX: 'music:inbox',
@@ -69,7 +71,7 @@ export const RESOURCE_PATHS = Object.freeze({ MCP: '/mcp', PALATE: '/palate', KY
  * old spellings of a renamed app's scopes, which older grants still carry.
  */
 export const ALL_SCOPES = Object.freeze([
-  SCOPES.HUB_PROPOSE, SCOPES.HUB_APPROVE, SCOPES.WORKOUT_READ, SCOPES.STICKERBOOK_READ,
+  SCOPES.HUB_PROPOSE, SCOPES.HUB_APPROVE, SCOPES.WORKOUT_READ, SCOPES.STICKERBOOK_READ, SCOPES.RECAP_READ,
   ...DESTINATIONS.flatMap((d) => scopeAliases(d, d.scope)),
   ...DESTINATIONS.filter((d) => d.sync).flatMap((d) => scopeAliases(d, d.sync.scope)),
   ...DESTINATIONS.filter((d) => d.legacyProposeScope).map((d) => d.legacyProposeScope),
@@ -117,6 +119,10 @@ export function clientProfiles(env) {
       scope: SCOPES.STICKERBOOK_READ,
       label: '스티커 보기',
       detail: '스티커북 앱이 설명을 부탁한 스티커의 줄인 그림·이름·한마디·날짜·동네를 Claude가 대화에서 볼 수 있어요. 본 내용은 대화로 전달돼요.',
+    }, {
+      scope: SCOPES.RECAP_READ,
+      label: '최근 기록 모아 보기',
+      detail: '최근 7일·30일에 앱들에 저장된 기록의 제목·날짜·건수(책·애니·예측·식사·추억·방문·활동·역·앨범·일기 미션)를 Claude가 대화에서 읽을 수 있어요. 운동은 「운동 기록 읽기」도 켠 경우에만 들어가요. 읽은 내용은 대화로 전달돼요.',
     }],
     // Older MCP clients may omit `resource`; the authorization server defaults it to /mcp.
     allowMissingResource: true,

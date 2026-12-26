@@ -13,7 +13,7 @@ export class TestD1 {
     return { bind(...args) {
       return {
         // Like D1, run() also returns the rows of a SELECT, which is how a batch reads.
-        run: async () => (/^\s*SELECT/i.test(sql) ? { results: statement.all(...args), meta: { changes: 0 } } : { results: [], meta: { changes: statement.run(...args).changes } }),
+        run: async () => (/^\s*(SELECT|WITH)/i.test(sql) ? { results: statement.all(...args), meta: { changes: 0 } } : { results: [], meta: { changes: statement.run(...args).changes } }),
         first: async () => statement.get(...args) ?? null,
         all: async () => ({ results: statement.all(...args) }),
       };

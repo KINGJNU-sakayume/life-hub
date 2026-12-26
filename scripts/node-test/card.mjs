@@ -41,7 +41,7 @@ export async function cardPage(html, answer) {
     if (m.method === 'ui/initialize') return void Promise.resolve().then(() => reply({ result: { hostContext: {} } }));
     if (m.method === 'ui/open-link') { links.push(m.params.url); return void reply({ result: {} }); }
     calls.push({ name: m.params.name, args: m.params.arguments });
-    Promise.resolve().then(() => answer(m.params.name, m.params.arguments)).then((result) => reply({ result }), (e) => reply({ error: { message: e.message } }));
+    Promise.resolve().then(() => answer(m.params.name, m.params.arguments)).then((result) => reply({ result }), (e) => reply({ error: { code: e.code, message: e.message } }));
   } };
   const page = { style: {}, dataset: {}, getBoundingClientRect: () => ({ width: 1, height: 1 }) };
   Object.assign(window, { window, parent, addEventListener: (n, f) => listeners.push(f), document: { getElementById: () => root, documentElement: page, body: page } });

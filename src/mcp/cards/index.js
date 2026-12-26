@@ -15,6 +15,7 @@ import { DECISION_CARD_URI, DECISION_CARD_HTML } from './decision.js';
 import { WORKOUT_CARD_URI, WORKOUT_CARD_HTML } from './workout.js';
 import { STICKERBOOK_CARD_URI, STICKERBOOK_CARD_HTML } from './stickerbook.js';
 import { BATCH_CARD_URI, BATCH_CARD_HTML } from './batch.js';
+import { RECAP_CARD_URI, RECAP_CARD_HTML } from './recap.js';
 import { CARD_MIME, CARD_RESOURCE_META } from './shell.js';
 import { canonicalDestinationId } from '../../destinations.js';
 
@@ -35,6 +36,7 @@ const CARDS = Object.freeze({
 /** Pages that are not about one candidate of one app. */
 const PAGES = Object.freeze([
   { uri: BATCH_CARD_URI, html: BATCH_CARD_HTML, name: 'life-hub-card-batch', title: '한꺼번에 검토 카드' },
+  { uri: RECAP_CARD_URI, html: RECAP_CARD_HTML, name: 'life-hub-card-recap', title: '최근 기록 카드' },
 ]);
 const ALL = Object.freeze([...Object.values(CARDS), ...PAGES]);
 

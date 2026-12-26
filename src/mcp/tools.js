@@ -16,6 +16,8 @@ import {
 } from '../server/store.js';
 import { cardFor } from './cards/index.js';
 import { BATCH_CARD_URI } from './cards/batch.js';
+import { RECAP_CARD_URI } from './cards/recap.js';
+import { readRecap, READ_RECAP, readRecapSchema, RECAP_READ, RECAP_DAYS } from './recap.js';
 import { batchTool, storeBatch, refused, BATCH_KINDS, BATCH_MAX } from './batch.js';
 import { KYEOKYEOI_EMOTIONS } from '../adapters/kyeokyeoi.js';
 import { diaryDate, MISSION_ID } from '../adapters/diaryroulette.js';
@@ -428,6 +430,7 @@ export const TOOLS = Object.freeze([
     annotations: WRITE,
   },
   { ...batchTool({ reading_record: readingSchema, book_entry: bookSchema, media_progress: mediaSchema }), annotations: WRITE },
+  READ_RECAP,
   READ_WORKOUTS,
   { ...PROPOSE_WORKOUT_PLAN, annotations: WRITE },
   { ...PROPOSE_RUN_PLAN, annotations: WRITE },
@@ -472,7 +475,9 @@ const PROPOSE_DESTINATION = Object.freeze({
   propose_memory: 'kyeokyeoi', propose_region_visit: 'kyeokyeoi', propose_daily_mission: 'diaryroulette',
   propose_forecast: 'decision', propose_forecast_revision: 'decision', propose_workout_plan: 'workout', propose_run_plan: 'workout', propose_sticker_notes: 'stickerbook',
 });
-const CLAUDE_ONLY = new Set(['propose_batch', 'propose_book_entry', 'read_workouts', 'propose_workout_plan', 'propose_run_plan', 'read_stickers', 'propose_sticker_notes']);
+/** Tools whose card is not one app's. */
+const PAGE_CARD = { propose_batch: BATCH_CARD_URI, read_recap: RECAP_CARD_URI };
+const CLAUDE_ONLY = new Set(['propose_batch', 'read_recap', 'propose_book_entry', 'read_workouts', 'propose_workout_plan', 'propose_run_plan', 'read_stickers', 'propose_sticker_notes']);
 /** Cards are a Claude feature for now; the card may approve only with an explicit hub:approve grant. */
 const isClaude = (context) => (context.source ?? 'claude') === 'claude';
 export const canUseCards = (context) => isClaude(context) && (context.scopes ?? []).includes(HUB_APPROVE);
@@ -484,7 +489,7 @@ export function toolsFor(context) {
   // are reviewed there, so only Claude may propose them (src/adapters/workout.js, letterbookxd.js).
   if (source !== 'claude') return TOOLS.filter((t) => !CLAUDE_ONLY.has(t.name));
   const tools = TOOLS.map((t) => {
-    const card = t.name === 'propose_batch' ? { uri: BATCH_CARD_URI } : cardFor(PROPOSE_DESTINATION[t.name]);
+    const card = PAGE_CARD[t.name] ? { uri: PAGE_CARD[t.name] } : cardFor(PROPOSE_DESTINATION[t.name]);
     // `ui/resourceUri` is the older flat key some hosts still read; `ui.resourceUri` is the current one.
     return card ? { ...t, _meta: { ui: { resourceUri: card.uri }, 'ui/resourceUri': card.uri } } : t;
   });
@@ -1006,6 +1011,7 @@ async function proposeStationDraw(context) {
 }
 
 const NO_STICKERBOOK_READ = 'This Life Hub connection may not see stickers. Ask the user to reconnect Life Hub in Claude and tick 「스티커 보기」 on the consent page.';
+const NO_RECAP_READ = 'This Life Hub connection may not read recent records. Ask the user to reconnect Life Hub in Claude and tick 「최근 기록 모아 보기」 on the consent page.';
 const NO_WORKOUT_READ = 'This Life Hub connection may not read workouts. Ask the user to reconnect Life Hub in Claude and tick 「운동 기록 읽기」 on the consent page.';
 
 /** Returns { content, structuredContent, isError? }, or null for an unknown tool. Throws only for server faults. */
@@ -1066,6 +1072,12 @@ export async function callTool(name, args, context) {
       const made = await stickerNotesPayload(context, pick(args, stickerNotesSchema));
       if (made.error) throw new ToolInputError(made.error);
       outcome = await propose(context, 'stickerbook', 'sticker_notes', made.payload);
+    } else if (name === 'read_recap') {
+      if (sourceFor(context) !== 'claude') return null;
+      if (!(context.scopes ?? []).includes(RECAP_READ)) throw new ToolInputError(NO_RECAP_READ);
+      const asked = pick(args ?? {}, readRecapSchema);
+      if (asked.days !== undefined && !RECAP_DAYS.includes(asked.days)) throw new ToolInputError(`days must be ${RECAP_DAYS.join(' or ')}.`);
+      return await readRecap(context, asked);
     } else if (name === 'read_workouts') {
       if (sourceFor(context) !== 'claude') return null;
       if (!(context.scopes ?? []).includes(WORKOUT_READ)) throw new ToolInputError(NO_WORKOUT_READ);

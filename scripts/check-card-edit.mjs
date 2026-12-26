@@ -5,17 +5,18 @@ import { createRequire } from 'node:module';
 import { FOOD_CARD_HTML } from '../src/mcp/cards/food.js';
 import { BATCH_CARD_HTML } from '../src/mcp/cards/batch.js';
 import { WORKOUT_CARD_HTML } from '../src/mcp/cards/workout.js';
+import { RECAP_CARD_HTML } from '../src/mcp/cards/recap.js';
 import { STICKERBOOK_CARD_HTML } from '../src/mcp/cards/stickerbook.js';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch();
 /** A card in the real iframe handshake, with a synthetic parent and no network. `answer(params)` plays the Hub; undefined leaves it waiting. */
 async function open(html, result, answer, { dark = false, width = 390 } = {}) {
-  const page = await browser.newPage({ viewport: { width, height: 1400 }, colorScheme: dark ? 'dark' : 'light', deviceScaleFactor: 2 });
+  const page = await browser.newPage({ viewport: { width, height: 2600 }, colorScheme: dark ? 'dark' : 'light', deviceScaleFactor: 2 });
   const calls = [], errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.exposeFunction('hub', (params) => { calls.push(params); return answer(params, calls); });
-  await page.setContent(`<body style="margin:0;background:${dark ? '#111' : '#fff'}"><iframe style="border:0;width:100%;height:1380px"></iframe>`);
+  await page.setContent(`<body style="margin:0;background:${dark ? '#111' : '#fff'}"><iframe style="border:0;width:100%;height:2580px"></iframe>`);
   await page.evaluate(({ html, result }) => {
     const frame = document.querySelector('iframe');
     const send = (data) => frame.contentWindow.postMessage({ jsonrpc: '2.0', ...data }, '*');
@@ -144,6 +145,25 @@ try {
     await c.f.locator('[data-act="out"]').first().click();
     await c.f.getByText('남은 변경이 없어요.').waitFor();
     await c.shot('workout-3-none');
+    await c.close();
+  }
+  for (const dark of [false, true]) { // recap: a count per app, a long timeline, and the other period.
+    const item = (app, kind, title, detail) => ({ app, kind, title, detail });
+    const recap = (days) => ({ v: 1, period: { from: days === 7 ? '2026-12-20' : '2026-11-27', to: '2026-12-26', days }, generated_at: '2026-12-26T03:00:00Z',
+      apps: [['letterbookxd', '책장', 13, 'sync', '2026-12-26T02:30:00Z'], ['animan', 'AniMan', 24, 'sync', '2026-12-25T12:30:00Z'], ['decision', 'Decision', 0, 'sync', null], ['food', 'PALATE', days === 7 ? 2 : 9, 'inbox'], ['kyeokyeoi', '켜켜이', 1, 'inbox'], ['diaryroulette', '일기 룰렛', 1, 'inbox'], ['music', 'music', 0, 'inbox']]
+        .map(([id, app, count, source, sent_at]) => ({ id, app, count, source, ...(source === 'sync' && { sent_at }) })),
+      days: [{ date: '2026-12-26', items: [item('food', 'meal', '가상 국수', '가상 식당'), item('animan', 'progress_checked', '제목이 아주 길어서 두 줄로 넘어가는 가상 애니메이션 시리즈', '12개 체크'), item('diaryroulette', 'mission_confirmed', '가상 미션')] },
+        { date: '2026-12-24', items: Array.from({ length: 35 }, (_, i) => item('letterbookxd', 'volume_completed', '가상 전집', i + 1 + '권')) }],
+      unavailable: [{ id: 'workout', app: 'workout', reason: 'scope' }], truncated: false });
+    const result = (days) => ({ structuredContent: { recap: recap(days) } });
+    const c = await open(RECAP_CARD_HTML, result(7), ({ arguments: a }) => result(a.days), { dark });
+    await c.shot('recap-' + (dark ? 'dark' : 'light'));
+    await c.click('more');
+    await c.f.getByText('35권').waitFor();
+    await c.click('days', 30);
+    await c.f.getByText('9건', { exact: true }).waitFor();
+    assert.equal(await c.focus(), 'days');
+    assert.deepEqual(c.calls.map((x) => [x.name, x.arguments]), [['read_recap', { days: 30 }]]);
     await c.close();
   }
   { // 스티커북: reject everything, after asking.

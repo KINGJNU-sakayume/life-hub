@@ -44,7 +44,7 @@ test('legacy handshake, notification and tool listing', async () => {
 
     const list = await send(db, legacy('tools/list'));
     assert.deepEqual(list.body.result.tools.map((t) => t.name),
-      ['get_proposal_status', 'propose_food_meal', 'propose_food_wish', 'propose_album_listening', 'propose_activity_record', 'propose_achievement', 'review_listening', 'propose_reading_record', 'propose_book_entry', 'propose_station_visit', 'propose_station_draw', 'propose_media_progress', 'propose_forecast', 'propose_forecast_revision', 'propose_memory', 'propose_region_visit', 'propose_daily_mission', 'propose_batch', 'read_workouts', 'propose_workout_plan', 'propose_run_plan', 'read_stickers', 'propose_sticker_notes']);
+      ['get_proposal_status', 'propose_food_meal', 'propose_food_wish', 'propose_album_listening', 'propose_activity_record', 'propose_achievement', 'review_listening', 'propose_reading_record', 'propose_book_entry', 'propose_station_visit', 'propose_station_draw', 'propose_media_progress', 'propose_forecast', 'propose_forecast_revision', 'propose_memory', 'propose_region_visit', 'propose_daily_mission', 'propose_batch', 'read_recap', 'read_workouts', 'propose_workout_plan', 'propose_run_plan', 'read_stickers', 'propose_sticker_notes']);
     assert.equal((await send(db, legacy('ping'))).body.result.resultType, 'complete');
   } finally { db.close(); }
 });

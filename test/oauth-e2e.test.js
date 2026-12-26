@@ -143,7 +143,7 @@ test('full connect: wrong password, then approve, exchange, call a tool, refresh
     assert.ok(exchanged.body.access_token && exchanged.body.refresh_token);
 
     const listed = await (await mcp(env, exchanged.body.access_token, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).json();
-    assert.equal(listed.result.tools.length, 23);
+    assert.equal(listed.result.tools.length, 24);
 
     const proposed = await (await mcp(env, exchanged.body.access_token, { jsonrpc: '2.0', id: 2, method: 'tools/call',
       params: { name: 'propose_food_meal', arguments: { menu_name: 'Synthetic soup', eaten_on: '2026-11-01' } } })).json();
@@ -392,6 +392,15 @@ test('hub:approve is granted only to Claude, only when the owner ticks it with t
     assert.equal((await (await mcp(env, reader.tokens.access_token, look)).json()).result.isError, true);
     const viewer = await connect(claude, CALLBACK, { optional_scope: 'stickerbook:read' });
     assert.match((await (await mcp(env, viewer.tokens.access_token, look)).json()).result.content[0].text, /No sticker is waiting/);
+
+    // And reading the recent records of every app.
+    assert.match(plain.page.html, /name="optional_scope" value="recap:read"/);
+    assert.match(plain.page.html, /최근 기록 모아 보기/);
+    const recap = { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'read_recap', arguments: {} } };
+    assert.equal((await (await mcp(env, viewer.tokens.access_token, recap)).json()).result.isError, true);
+    const recapper = await connect(claude, CALLBACK, { optional_scope: 'recap:read' });
+    assert.equal(recapper.tokens.scope, 'hub:propose recap:read');
+    assert.equal((await (await mcp(env, recapper.tokens.access_token, recap)).json()).result.structuredContent.recap.period.days, 7);
 
     const { client_id: codex } = await (await register(env, [CODEX_CALLBACK], 'Codex CLI')).json();
     const codexGrant = await connect(codex, CODEX_CALLBACK, { optional_scope: 'hub:approve' });

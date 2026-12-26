@@ -84,7 +84,8 @@ test('resources: every card is a small self-contained mcp-app page with no exter
       ['ui://life-hub/card-decision.html', 'text/html;profile=mcp-app'],
       ['ui://life-hub/card-workout.html', 'text/html;profile=mcp-app'],
       ['ui://life-hub/card-stickerbook.html', 'text/html;profile=mcp-app'],
-      ['ui://life-hub/card-batch.html', 'text/html;profile=mcp-app']]);
+      ['ui://life-hub/card-batch.html', 'text/html;profile=mcp-app'],
+      ['ui://life-hub/card-recap.html', 'text/html;profile=mcp-app']]);
     for (const gone of ['ui://life-hub/card-board.html', 'ui://life-hub/reading-preview.html'])
       assert.equal((await rpc(db, 'resources/read', { uri: gone })).error.code, -32002, gone);
     for (const { uri } of list.result.resources) {
