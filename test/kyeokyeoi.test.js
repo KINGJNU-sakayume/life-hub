@@ -142,3 +142,13 @@ test('migration 0004 keeps existing candidates and history, then accepts kyeokye
     assert.throws(() => db.exec("DELETE FROM inbox WHERE id='a'"), /FOREIGN KEY/);
   } finally { db.close(); }
 });
+
+test('the 켜켜이 card shows the region as optional for a visit too, as it can be approved without one', async () => {
+  const { cardBody, cardHelpers: h, plain } = await import('../scripts/node-test/card.mjs');
+  const { KYEOKYEOI_CARD_HTML } = await import('../src/mcp/cards/kyeokyeoi.js');
+  const body = cardBody(KYEOKYEOI_CARD_HTML);
+  const refs = { regions: [{ id: 'r1', label: '가상시 가상구', group: '서울' }] };
+  for (const [type, payload] of [['visit', { place_text: '가상 공원' }], ['memory', { title: '가상 추억' }]])
+    assert.match(body.edit({ type, payload, refs }, h), /시군구 <span class="opt">선택/, type);
+  assert.deepEqual(plain(body.read({ region_hint: '' }, { type: 'visit', payload: { place_text: '가상 공원' } }, h)), { place_text: '가상 공원' });
+});

@@ -63,7 +63,8 @@ textarea{min-height:76px;padding:10px 12px;resize:vertical}
 `;
 
 /*
- * Runs inside the card iframe. `B` is the destination body: { view(c, h), edit(c, h), read(values, c) → payload | error text }
+ * Runs inside the card iframe. `B` is the destination body: { view(c, h), edit(c, h), read(values, c, h) → payload | error text |
+ * { error, field } } (`field`: the input or chip group to mark and focus)
  * and optionally bind(form, c, h) (wire dynamic parts of the edit form, e.g. a picker) and preApprove(c, h) → null |
  * { message, later } (something the app would still ask: offer 「수정」 or approve with a last check in the app).
  * Also optional: noEdit / approveLabel (a body without 「수정」, e.g. the roulette), foot(c, h) → footer HTML or null,
@@ -84,6 +85,7 @@ var esc=function(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){r
 var H={esc:esc,appLink:function(t,path){return appLink(t,path);},
   date:function(d){if(!/^\d{4}-\d{2}-\d{2}$/.test(d||''))return '';var p=d.split('-'),t=new Date(),today=t.getFullYear()+'-'+('0'+(t.getMonth()+1)).slice(-2)+'-'+('0'+t.getDate()).slice(-2);
     return (Number(p[0])!==t.getFullYear()?p[0]+'년 ':'')+Number(p[1])+'월 '+Number(p[2])+'일'+(d===today?' (오늘)':'');},
+  isDate:function(v){if(!/^\d{4}-\d{2}-\d{2}$/.test(v||''))return false;var t=new Date(v+'T00:00:00Z');return !isNaN(t)&&t.toISOString().slice(0,10)===v;},
   facts:function(rows){rows=rows.filter(function(r){return r[1];});return rows.length?'<dl>'+rows.map(function(r){return '<dt>'+esc(r[0])+'</dt><dd>'+esc(r[1])+'</dd>';}).join('')+'</dl>':'';},
   note:function(t){return t?'<p class="note">'+esc(t)+'</p>':'';},
   input:function(name,label,value,o){o=o||{};var id='f-'+name;return '<div class="field"><label class="lbl" for="'+id+'">'+esc(label)+(o.optional?' <span class="opt">선택</span>':'')+'</label>'+
@@ -155,15 +157,19 @@ function settle(name,live){var want=name==='card_approve'?'approved':'rejected';
     S.live='';render();},
     function(){S.busy=false;S.error='conflict';S.live='';render();});}
 // Keep the live form (including bound pickers and chip selections) on local validation errors.
-function showEditError(form,message){
+function showEditError(form,message,field){
   var alert=root.querySelector('#edit-error');
   if(!alert){
     alert=document.createElement('p');alert.id='edit-error';alert.className='callout c-err';
     alert.setAttribute('role','alert');alert.tabIndex=-1;form.after(alert);
   }
   alert.textContent=message;
-  if(B.focusError)B.focusError(form,alert);
-  else alert.focus();
+  form.querySelectorAll('[aria-describedby="edit-error"]').forEach(function(x){x.removeAttribute('aria-invalid');x.removeAttribute('aria-describedby');});
+  var el=field&&form.querySelector('[name="'+field+'"]:not([type=hidden]),[data-chips="'+field+'"]');
+  if(!el){alert.focus();return;}
+  if(el.matches('input,textarea'))el.setAttribute('aria-invalid','true');
+  el.setAttribute('aria-describedby',alert.id);
+  (el.dataset.chips?el.querySelector('.chip'):el).focus();
 }
 root.addEventListener('click',function(e){
   var chip=e.target.closest('.chip');
@@ -184,7 +190,11 @@ root.addEventListener('click',function(e){
     f.querySelectorAll('input[name],textarea[name]').forEach(function(x){v[x.name]=x.value.trim();});
     f.querySelectorAll('[data-chips]').forEach(function(g){var on=g.querySelectorAll('[aria-pressed=true]');
       v[g.dataset.chips]=g.dataset.multi?[].map.call(on,function(x){return x.dataset.value;}):(on[0]?on[0].dataset.value:'');});
-    var payload=B.read(v,S.card);if(typeof payload==='string'){showEditError(f,payload);return;}
+    // A half-typed date or number reads as empty: say so instead of dropping it.
+    var half=[].filter.call(f.elements,function(x){return x.name&&x.validity&&x.validity.badInput;})[0];
+    var payload=half?{error:half.type==='date'?'날짜를 확인해 주세요.':'숫자를 확인해 주세요.',field:half.name}:B.read(v,S.card,H);
+    if(typeof payload==='string')payload={error:payload};
+    if(typeof payload.error==='string'){showEditError(f,payload.error,payload.field);return;}
     S.mode='view';act('card_edit',{revision:S.card.revision,payload:payload},'수정했어요.');}
   else if(B.act)B.act(a,b,S.card,{mode:go,save:function(p,l){act('card_edit',{revision:S.card.revision,payload:p},l);},error:showEditError});
 });

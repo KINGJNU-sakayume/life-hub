@@ -130,7 +130,7 @@ test('the Decision card: shared open forecasts reach the card only, and approval
     const created = await callTool('propose_forecast', FORECAST, claude);
     assert.equal(created.structuredContent.card.label, '새 예측');
     const html = readCardResource('ui://life-hub/card-decision.html').text;
-    assert.ok(html.includes('window.LH_BODY') && html.length < 27000);
+    assert.ok(html.includes('window.LH_BODY') && html.length < 30000);
   } finally { db.close(); }
 });
 

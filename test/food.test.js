@@ -29,3 +29,15 @@ test('reject bad URLs, unknown fields, invalid dates, incorrect verdict', () => 
   assert.throws(() => toFoodCandidate(example({payload:{menu_name:'x',eaten_at:'2026-02-30'}})));
   assert.throws(() => toFoodCandidate(example({payload:{menu_name:'x',verdict:'GOOD'}})));
 });
+
+test('the PALATE card names the field to fix, and checks the date is a real one', async () => {
+  const { cardBody, cardHelpers: h, plain } = await import('../scripts/node-test/card.mjs');
+  const { FOOD_CARD_HTML } = await import('../src/mcp/cards/food.js');
+  const body = cardBody(FOOD_CARD_HTML);
+  const meal = { type: 'meal', payload: { menu_name: '가상 국수' } }, wish = { type: 'wish', payload: {} };
+  assert.equal(body.read({ menu_name: '' }, meal, h).field, 'menu_name');
+  for (const eaten_at of ['2026-02-30', '2026-13-01', '어제']) assert.equal(body.read({ menu_name: '가상 국수', eaten_at }, meal, h).field, 'eaten_at', eaten_at);
+  assert.deepEqual(plain(body.read({ menu_name: '가상 국수', eaten_at: '2026-02-28' }, meal, h)), { menu_name: '가상 국수', eaten_at: '2026-02-28' });
+  assert.deepEqual(plain(body.read({ menu_name: '가상 국수', eaten_at: '' }, meal, h)), { menu_name: '가상 국수' }, 'the date stays optional');
+  assert.equal(body.read({ name: '가상 식당', source_url: 'http://example.com' }, wish, h).field, 'source_url');
+});

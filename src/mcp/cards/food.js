@@ -25,20 +25,12 @@ return {
   preApprove:function(c){var p=c.payload;
     if(c.type==='meal'&&(!p.eaten_at||!p.verdict||!p.reorder_intent))return {message:'먹은 날·평가·다시 먹기를 채워 승인하면 PALATE를 열 때 저장을 시도해요. 지금 승인하면 PALATE를 열 때 마저 확인해요.',later:'PALATE에서 마저 할게요'};
     return null;},
-  focusError:function(form,alert){
-    var previous=form.querySelector('[aria-describedby="edit-error"]');
-    if(previous){previous.removeAttribute('aria-invalid');previous.removeAttribute('aria-describedby');}
-    var field=form.querySelector('input[required]');
-    if(field.value.trim())field=form.elements.namedItem('source_url');
-    if(!field){alert.focus();return;}
-    field.setAttribute('aria-invalid','true');field.setAttribute('aria-describedby',alert.id);
-    field.focus();
-  },
-  read:function(v,c){var out={},keys=c.type==='wish'?['wish_kind','name','source_url','note']:['menu_name','place_name','eaten_at','verdict','reorder_intent','note'];
+  read:function(v,c,h){var out={},keys=c.type==='wish'?['wish_kind','name','source_url','note']:['menu_name','place_name','eaten_at','verdict','reorder_intent','note'];
     keys.forEach(function(k){if(v[k])out[k]=v[k];});
-    if(c.type==='wish'&&!out.name)return '이름을 적어 주세요.';
-    if(c.type==='wish'&&out.source_url&&!/^https:\/\//.test(out.source_url))return '링크는 https://로 시작해야 해요.';
-    if(c.type!=='wish'&&!out.menu_name)return '메뉴를 적어 주세요.';
+    if(c.type==='wish'&&!out.name)return {error:'이름을 적어 주세요.',field:'name'};
+    if(c.type==='wish'&&out.source_url&&!/^https:\/\//.test(out.source_url))return {error:'링크는 https://로 시작해야 해요.',field:'source_url'};
+    if(c.type!=='wish'&&!out.menu_name)return {error:'메뉴를 적어 주세요.',field:'menu_name'};
+    if(out.eaten_at&&!h.isDate(out.eaten_at))return {error:'먹은 날을 확인해 주세요. 예: 2026-11-02',field:'eaten_at'};
     return out;}
 };})();
 `;

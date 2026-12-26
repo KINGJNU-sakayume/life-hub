@@ -16,9 +16,10 @@ var exact=function(c,label){return LH_PICK.find(regions(c),label);};
 function when(p){if(p.year)return p.year+'년'+(p.month?' '+p.month+'월':'')+(p.day?' '+p.day+'일':'');return p.time_text||'';}
 function place(c,p,h){var hint=p.region_hint;if(!hint)return p.place_text||'';
   var shown=exact(c,hint)?hint:hint+' (켜켜이에서 확인)';return p.place_text&&p.place_text!==hint?p.place_text+' · '+shown:shown;}
-var REGION=function(c,required){return {name:'region_hint',title:'시군구',items:regions(c),value:c.payload.region_hint,required:required,order:ORDER,noun:'시군구',example:'일산서구',missing:'켜켜이를 한 번 열면 여기서 시군구를 고를 수 있어요.',picked:'고른 곳'};};
-function picker(c,h,required){return LH_PICK.html(h,REGION(c,required));}
-function bindPicker(form,c,h){LH_PICK.bind(form,h,REGION(c,false));}
+// Never required: a visit without a region can still be approved, and 켜켜이 asks for it (preApprove).
+var REGION=function(c){return {name:'region_hint',title:'시군구',items:regions(c),value:c.payload.region_hint,required:false,order:ORDER,noun:'시군구',example:'일산서구',missing:'켜켜이를 한 번 열면 여기서 시군구를 고를 수 있어요.',picked:'고른 곳'};};
+function picker(c,h){return LH_PICK.html(h,REGION(c));}
+function bindPicker(form,c,h){LH_PICK.bind(form,h,REGION(c));}
 var num=function(v){return /^\d{1,4}$/.test(v)?Number(v):undefined;};
 return {
   view:function(c,h){var p=c.payload;
@@ -28,13 +29,13 @@ return {
     return '<div><h2>'+h.esc(p.title)+'</h2>'+(when(p)?'<p class="meta">'+h.esc(when(p))+'</p>':'')+'</div>'+
       h.facts([['장소',place(c,p,h)],['노래',song?'♪ '+song:''],['감정',(p.emotions||[]).join(' · ')]])+h.note(p.memo);},
   edit:function(c,h){var p=c.payload;
-    if(c.type==='visit')return picker(c,h,true)+h.input('visited_on','다녀온 날',p.visited_on,{optional:true,type:'date',max:10})+h.input('note','메모',p.note,{optional:true,area:true,max:500});
+    if(c.type==='visit')return picker(c,h)+h.input('visited_on','다녀온 날',p.visited_on,{optional:true,type:'date',max:10})+h.input('note','메모',p.note,{optional:true,area:true,max:500});
     return h.input('title','제목',p.title,{max:80})+
       '<div class="three">'+h.input('year','연도',p.year==null?'':String(p.year),{optional:true,type:'number',max:4})+h.input('month','월',p.month==null?'':String(p.month),{optional:true,type:'number',max:2})+
       h.input('day','일',p.day==null?'':String(p.day),{optional:true,type:'number',max:2})+'</div>'+
       h.chips('emotions','감정 (5개까지)',EMO,p.emotions||[],{multi:5})+
       '<div class="two">'+h.input('song_artist','가수',p.song_artist,{optional:true,max:100})+h.input('song_title','노래',p.song_title,{optional:true,max:100})+'</div>'+
-      picker(c,h,false)+h.input('memo','메모',p.memo,{optional:true,area:true,max:2000});},
+      picker(c,h)+h.input('memo','메모',p.memo,{optional:true,area:true,max:2000});},
   bind:function(form,c,h){bindPicker(form,c,h);},
   preApprove:function(c){var p=c.payload,ok=exact(c,p.region_hint);
     if(c.type==='visit'&&!ok)return {message:'시군구를 고르면 켜켜이에 바로 저장돼요. 지금 승인하면 켜켜이를 열 때 시군구를 정해요.',later:'켜켜이에서 정할게요'};

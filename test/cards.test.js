@@ -92,8 +92,8 @@ test('resources: every card is a small self-contained mcp-app page with no exter
     assert.equal(content.mimeType, 'text/html;profile=mcp-app');
     assert.deepEqual(content._meta.ui.csp, { connectDomains: [], resourceDomains: [] });
     // Size budget per card (shared runtime + one destination). Raised from 25000 when the card runtime learned to settle a
-    // 409 by itself; the largest card (achievement) is ~25.6 kB.
-    assert.ok(Buffer.byteLength(content.text) < 27000, `card is ${Buffer.byteLength(content.text)} bytes`);
+    // 409 by itself, and from 27000 when it learned to mark the field an error is about; the largest card is ~28 kB.
+    assert.ok(Buffer.byteLength(content.text) < 30000, `card is ${Buffer.byteLength(content.text)} bytes`);
     assert.match(content.text, /^<!doctype html>/);
     // No remote code, styles, images or network calls. A picture may only be a JPEG that came with the tool result.
     assert.doesNotMatch(content.text, /<script[^>]+src=|<link[^>]+href=|<img(?! src="data:image\/jpeg;base64,)|url\(|@import|fetch\(|XMLHttpRequest|WebSocket|EventSource/);
