@@ -34,7 +34,13 @@ export function toDiaryrouletteCandidate(untrusted) {
   });
 }
 
-/** The diary day in KST at `nowMs`: the app's rule (before 02:00 is still yesterday), in Asia/Seoul (UTC+9). */
+/** Asia/Seoul is UTC+9, without daylight saving time. */
+export const KST_OFFSET_HOURS = 9;
+/** The app closes a diary day at 02:00 KST: until then it is still the previous day. */
+export const DAY_CLOSE_HOUR = 2;
+/** Added to UTC so that the calendar date is the diary day: 9 − 2 = 7 hours. Not a wrong time zone. The card uses it too. */
+export const DIARY_DAY_OFFSET_MS = (KST_OFFSET_HOURS - DAY_CLOSE_HOUR) * 3600_000;
+/** The diary day in KST at `nowMs`. */
 export function diaryDate(nowMs) {
-  return new Date(nowMs + (9 - 2) * 3600_000).toISOString().slice(0, 10);
+  return new Date(nowMs + DIARY_DAY_OFFSET_MS).toISOString().slice(0, 10);
 }

@@ -4,13 +4,13 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
 import { TestD1 } from '../scripts/node-test/d1.mjs';
+import { cardBody as runCard, cardHelpers as h, plain } from '../scripts/node-test/card.mjs';
 import { callTool, toolsFor } from '../src/mcp/tools.js';
 import { handleInboxRequest } from '../src/inbox/api.js';
 import { handleSyncRequest } from '../src/sync/api.js';
 import { checkSyncDocument } from '../src/sync/checks.js';
-import { toWorkoutCandidate } from '../src/adapters/workout.js';
+import { easier, toWorkoutCandidate } from '../src/adapters/workout.js';
 import { ADAPTER_ERROR, destinationById } from '../src/destinations.js';
 import { WORKOUT_CARD_HTML } from '../src/mcp/cards/workout.js';
 import { WORKOUT_FRAME } from '../src/mcp/workout.js';
@@ -211,16 +211,7 @@ test('registry, sync shape, and workout:read only for Claude', () => {
   for (const p of profiles) assert.equal((p.optionalScopes ?? []).some((o) => o.scope === 'workout:read'), p.id === 'claude', p.id);
 });
 
-/** The card body alone, with the helpers the runtime gives it. */
-function cardBody() {
-  const start = WORKOUT_CARD_HTML.indexOf('window.LH_BODY=');
-  const end = WORKOUT_CARD_HTML.indexOf('})();', start) + 5;
-  const window = {};
-  vm.runInNewContext(WORKOUT_CARD_HTML.slice(start, end), { window });
-  return window.LH_BODY;
-}
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const h = { esc, input: (name, label, value) => `<input type="text" name="${name}" value="${esc(value)}">` };
+const cardBody = () => runCard(WORKOUT_CARD_HTML);
 
 test('card: before and after, what leaves the routine, and the owner\'s numbers', async () => {
   await withDb(async (db) => {
@@ -230,16 +221,107 @@ test('card: before and after, what leaves the routine, and the owner\'s numbers'
     const html = body.view(c, h);
     assert.match(html, /45 kg 12회 3세트/);
     assert.match(html, /지금 40 kg 12회 3세트/);
-    assert.match(html, /class="gone"><div class="r"><b>힙 어덕션<\/b><span class="n">빼기/);
-    const values = { '0-0-weight': '42.5', '0-0-reps': '10', '0-0-sets': '4', '1-0-reps': '50', '1-0-sets': '2' };
+    assert.match(html, /class="gone"><div class="r"><b>힙 어덕션<\/b><span class="n">루틴에서 빼기/);
+    const values = { '0-0-weight': '42.5', '0-0-reps': '10', '0-0-sets': '4', '0-rest': '90', '1-0-reps': '50', '1-0-sets': '2', '1-rest': '60' };
     const read = JSON.parse(JSON.stringify(body.read(values, c)));
     assert.equal(read.exercises[0].sets.length, 4);
     assert.deepEqual(read.exercises[0].sets[3], { weight: 42.5, reps: 10 });
     assert.deepEqual(read.exercises[1].sets, [{ weight: null, reps: 50 }, { weight: null, reps: 50 }]);
-    assert.equal(typeof body.read({ ...values, '0-0-reps': '많이' }, c), 'string');
+    assert.equal(body.read({ ...values, '0-0-reps': '많이' }, c).field, '0-0-reps');
     const nasty = structuredClone(payload);
     nasty.exercises[0].name = nasty.exercises[0].note = '<img src=x>';
     assert.ok(!body.view({ payload: nasty }, h).includes('<img'));
+  });
+});
+
+test('card: 20 sets per exercise in total, an empty weight, rest and note', async () => {
+  await withDb(async (db) => {
+    const { payload } = (await callTool('propose_workout_plan', { routine_id: 'r-legs', exercises: [
+      { exercise_id: 'leg-press', sets: [...three(45, 12), ...three(40, 12)], note: '가상 메모' },
+    ] }, ctx(db))).structuredContent.card;
+    const body = cardBody(), c = { payload };
+    assert.match(body.edit(c, h), /name="0-0-weight" value="45">/, 'the weight may be left empty');
+    const values = { '0-0-weight': '45', '0-0-reps': '12', '0-0-sets': '10', '0-1-weight': '40', '0-1-reps': '12', '0-1-sets': '10', '0-rest': '90', '0-note': '가상 메모' };
+    assert.equal(plain(body.read(values, c)).exercises[0].sets.length, 20);
+    assert.equal(body.read({ ...values, '0-1-sets': '11' }, c).field, '0-1-sets', '21 in total');
+    const free = plain(body.read({ ...values, '0-0-weight': '', '0-rest': '120', '0-note': '' }, c)).exercises[0];
+    assert.deepEqual([free.sets[0].weight, free.rest, 'note' in free], [null, 120, false]);
+    for (const [key, bad] of [['0-0-weight', '0.05'], ['0-0-weight', '1001'], ['0-rest', '5'], ['0-rest', '901'], ['0-0-sets', '0']])
+      assert.equal(body.read({ ...values, [key]: bad }, c).field, key, `${key} ${bad}`);
+  });
+});
+
+test('a rule that would no longer make the rest easier is refused by the card and by the Hub, and can be turned off', async () => {
+  await withDb(async (db) => {
+    const r = await callTool('propose_workout_plan', { routine_id: 'r-legs', exercises: [
+      { exercise_id: 'leg-press', sets: three(45, 12), rule: { set: 1, below: 10, weight: 40, reps: 12 } } ] }, ctx(db));
+    const ref = { candidate_id: r.structuredContent.candidate_id, ticket: r._meta['life-hub/card'].ticket };
+    const { payload } = r.structuredContent.card, body = cardBody(), c = { payload };
+    const values = { '0-0-weight': '45', '0-0-reps': '12', '0-0-sets': '3', '0-rest': '90', '0-rule': 'on' };
+    assert.equal(body.read(values, c).error, undefined);
+    assert.equal(body.read({ ...values, '0-0-weight': '35' }, c).field, '0-rule', 'lighter than the rule');
+    assert.equal(body.read({ ...values, '0-0-sets': '1' }, c).field, '0-rule', 'no set left after it');
+    const off = plain(body.read({ ...values, '0-0-weight': '35', '0-rule': '' }, c));
+    assert.equal(off.exercises[0].rule, undefined);
+
+    const edit = (change) => { const p = structuredClone(payload); change(p); return callTool('card_edit', { ...ref, revision: 0, payload: p }, ctx(db)); };
+    for (const [why, change] of [['rule', (p) => { p.exercises[0].sets = three(35, 12); }], ['rule set', (p) => { p.exercises[0].sets.length = 1; }],
+      ['name', (p) => { p.exercises[0].name = '다른 이름'; }], ['load', (p) => { p.exercises[0].load = 'assist'; }], ['before', (p) => { p.before.pop(); }],
+      ['unknown exercise', (p) => { p.exercises[0].exercise_id = 'cycle'; }], ['new', (p) => { p.exercises[0].new = { part: '하체', step: 5 }; }],
+      ['rest', (p) => { p.exercises[0].rest = 5; }], ['routine', (p) => { p.routine_name = '다른 루틴'; }], ['sets', (p) => { delete p.exercises[0].sets; }]])
+      assert.equal((await edit(change)).isError, true, why);
+    const saved = await callTool('card_edit', { ...ref, revision: 0, payload: off }, ctx(db));
+    assert.equal(saved.isError, undefined, JSON.stringify(saved));
+  });
+  // The card has its own copy of the comparison: both must agree.
+  const body = cardBody();
+  for (const load of ['weight', 'assist', 'bodyweight', 'time']) for (const [w1, r1] of [[40, 12], [45, 8], [50, 12]]) for (const [w2, r2] of [[45, 12], [null, 10]]) {
+    const free = load === 'bodyweight' || load === 'time';
+    const set = { weight: free ? null : w2, reps: r2 }, rule = { set: 1, below: 5, weight: free ? 0 : w1, reps: r1 };
+    const c = { payload: { exercises: [{ name: 'x', load, rest: 90, sets: [set, set], rule }] } };
+    const read = body.read({ '0-0-weight': String(set.weight ?? ''), '0-0-reps': String(r2), '0-0-sets': '2', '0-rest': '90', '0-rule': 'on' }, c);
+    assert.equal(read.error === undefined, easier(load, rule, set), JSON.stringify([load, rule, set]));
+  }
+});
+
+test('changes are taken out and put back one by one; with none left the card leads to rejecting', async () => {
+  await withDb(async (db) => {
+    const r = await callTool('propose_workout_plan', { routine_id: 'r-legs', exercises: [
+      { exercise_id: 'leg-press', sets: three(45, 12) }, { exercise_id: 'plank', sets: three(undefined, 40) },
+      { new_exercise: { name: '가상 런지', part: '하체', load: 'bodyweight' }, sets: [{ reps: 10 }] },
+    ] }, ctx(db));
+    const ref = { candidate_id: r.structuredContent.candidate_id, ticket: r._meta['life-hub/card'].ticket };
+    let card = r.structuredContent.card;
+    const proposed = card.payload, body = cardBody(), fresh = proposed.exercises[2].exercise_id;
+    assert.equal(card.proposed, undefined, 'only an edited plan carries the original');
+    const press = async (action, id) => {
+      let payload, error;
+      assert.match(body.view(card, h), new RegExp(`data-act="${action}" data-id="${id}"`), `${action} ${id}`);
+      body.act(action, { dataset: { id }, closest: () => ({}) }, card, { save: (p) => { payload = plain(p); }, error: (el, message) => { error = message; } });
+      if (error) return error;
+      const saved = await callTool('card_edit', { ...ref, revision: card.revision, payload }, ctx(db));
+      assert.equal(saved.isError, undefined, JSON.stringify(saved));
+      card = saved.structuredContent.card;
+    };
+    const ids = () => card.payload.exercises.map((e) => e.exercise_id);
+
+    await press('out', 'leg-press');
+    assert.deepEqual(card.payload.exercises[0].sets, three(40, 12), 'back to the present numbers, not out of the routine');
+    assert.deepEqual(card.proposed, proposed);
+    await press('back', 'leg-press');
+    assert.deepEqual(card.payload, proposed);
+    await press('out', 'hip');
+    assert.deepEqual(ids(), ['leg-press', 'hip', 'plank', fresh], 'kept where it was');
+    await press('back', 'hip');
+    assert.deepEqual(ids(), ['leg-press', 'plank', fresh]);
+    await press('out', fresh);
+    assert.deepEqual(ids(), ['leg-press', 'plank']);
+    assert.equal(body.foot(card, h), null, 'still something to approve');
+    await press('out', 'hip'); await press('out', 'leg-press');
+    assert.match(body.foot(card, h), /남은 변경이 없어요.*data-act="ask"/);
+    assert.doesNotMatch(body.foot(card, h), /approve/);
+    await press('back', fresh);
+    assert.equal(body.foot(card, h), null);
   });
 });
 

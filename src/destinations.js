@@ -51,7 +51,7 @@ import { toAnimanCandidate } from './adapters/animan.js';
 import { toDiaryrouletteCandidate } from './adapters/diaryroulette.js';
 import { toBoardCandidate } from './adapters/board.js';
 import { toDecisionCandidate } from './adapters/decision.js';
-import { toWorkoutCandidate } from './adapters/workout.js';
+import { toWorkoutCandidate, checkWorkoutEdit } from './adapters/workout.js';
 import { toStickerbookCandidate, checkStickerEdit } from './adapters/stickerbook.js';
 
 export const DESTINATIONS = Object.freeze([
@@ -158,7 +158,7 @@ export const DESTINATIONS = Object.freeze([
     id: 'workout', app: 'workout', role: 'workout', path: '/workout', scope: 'workout:inbox',
     redirectVar: 'HUB_WORKOUT_REDIRECT_URI', types: ['workout_plan', 'run_plan'], adapter: toWorkoutCandidate, label: 'workout',
     // An iPhone app (docs/P3_WORKOUT.md): plans are approved only in Claude cards; the app applies `approved` ones.
-    card: { approve: true }, cardOnly: true, boardTiles: false,
+    card: { approve: true }, cardOnly: true, boardTiles: false, checkEdit: checkWorkoutEdit,
     // The last 8 weeks of workouts and the routines, which Claude may read with its own scope (`workout:read`).
     sync: { scope: 'workout:sync' },
     grants: '최근 8주 <strong>운동 기록·메모·루틴 요약을 보관</strong>하고, Claude 대화 카드에서 <strong>승인한 운동 계획과 러닝 목표를 가져오고</strong>, 적용한 결과를 돌려보낼 수 있어요.',

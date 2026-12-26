@@ -6,6 +6,7 @@
  * shared (card.refs.missions, via card_refresh) or the one resolved mission (card.mission).
  */
 import { cardDocument } from './shell.js';
+import { DIARY_DAY_OFFSET_MS } from '../../adapters/diaryroulette.js';
 
 const CSS = `
 .drum-wrap{--paper:#fffdf9;--paper-line:#e2dacd;--paper-ink:#2b2622;--paper-mute:#877c71;--paper-accent:#b5533c;position:relative;height:280px;overflow:hidden;border:1px solid var(--paper-line);border-radius:16px;background:var(--paper)}
@@ -31,7 +32,8 @@ function list(c){var r=(c.refs&&c.refs.missions)||[];if(!r.length)return c.missi
   var buckets=ORDER.map(function(g){return r.filter(function(m){return m.group===g;});});
   buckets.push(r.filter(function(m){return ORDER.indexOf(m.group)<0;}));
   var out=[];for(var i=0;out.length<r.length;i++)buckets.forEach(function(b){if(b[i])out.push(b[i]);});return out;}
-function today(){var d=new Date(Date.now()+7*3600000);return d.toISOString().slice(0,10);}
+// The diary day, not the calendar day: it closes at 02:00 KST (diaryDate in src/adapters/diaryroulette.js).
+function today(){var d=new Date(Date.now()+${DIARY_DAY_OFFSET_MS});return d.toISOString().slice(0,10);}
 var ease=function(t){return 1-Math.pow(1-t,4);};
 function geometry(c){var l=list(c),idx=-1;for(var i=0;i<l.length;i++)if(l[i].id===c.payload.mission_id)idx=i;
   var reps=l.length>1?REPEATS:1,target=l.length>1?TARGET:0;

@@ -496,6 +496,8 @@ function cardView(rec, context, refs, extra) {
     type: rec.candidate.candidate_type, label: card.labels[rec.candidate.candidate_type] ?? destination.app,
     status: rec.status, revision: rec.revision, payload: finalEnvelope(rec).payload, needs_app_review: rec.needs_app_review,
     approve: !canUseCards(context) ? 'scope' : destination.card?.approve ? 'ok' : 'app',
+    // The owner may put back a change they took out of a workout plan, so the card needs the plan as proposed too.
+    ...(rec.candidate.candidate_type === 'workout_plan' && rec.revision > 0 ? { proposed: rec.candidate.payload } : {}),
     ...(refs ? { refs } : {}),
     ...(extra ?? {}),
   };

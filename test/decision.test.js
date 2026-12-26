@@ -171,3 +171,19 @@ test('registry and sync: the journal syncs as one document with deletion markers
   assert.equal(checkSyncDocument('decision', { app: 'animan', version: 1, db: {} }), false);
   assert.equal(checkSyncDocument('decision', { app: 'decision', version: 1, db: {}, tombstones: {} }), false);
 });
+
+test('the Decision card offers each of the eleven domains once, and reads a removed one as the app does', async () => {
+  const { cardBody, cardHelpers: h, plain } = await import('../scripts/node-test/card.mjs');
+  const body = cardBody(readCardResource('ui://life-hub/card-decision.html').text);
+  const chips = (domain) => [...body.edit({ type: 'forecast', payload: { ...FORECAST, domain } }, h).split('data-chips="domain"')[1].matchAll(/data-value="(\w+)" aria-pressed="(\w+)">([^<]+)/g)];
+  assert.deepEqual(chips('sports').map((m) => m[1]), [...DECISION_DOMAINS]);
+  assert.equal(new Set(chips('sports').map((m) => m[3])).size, 11, 'no label twice');
+  assert.ok(chips('sports').some((m) => m[3] === '과학기술'));
+  for (const [old, now, label] of [['climate', 'other', '기타'], ['real_estate', 'economy', '경제']]) {
+    assert.deepEqual(chips(old).filter((m) => m[2] === 'true').map((m) => m[1]), [now]);
+    const c = { type: 'forecast', payload: { ...FORECAST, domain: old } };
+    assert.match(body.view(c, h), new RegExp(label));
+    const saved = plain(body.read({ ...FORECAST, probability: '50', domain: now }, c, h));
+    assert.equal(toDecisionCandidate(hub(saved)).payload.domain, now);
+  }
+});

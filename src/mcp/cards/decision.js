@@ -5,6 +5,7 @@
  * when the words mean exactly one open forecast (forecastMatches in src/mcp/tools.js, matchForecast in the app).
  */
 import { cardDocument } from './shell.js';
+import { DECISION_DOMAINS, DECISION_DOMAIN_LABELS, DECISION_LEGACY_MAP } from '../../adapters/decision.js';
 
 const CSS = `.big{font-size:40px;font-weight:700;line-height:1.1;margin:4px 0 0;font-variant-numeric:tabular-nums}
 .big small{font-size:18px;font-weight:600;color:var(--mute);margin-left:2px}
@@ -12,8 +13,10 @@ const CSS = `.big{font-size:40px;font-weight:700;line-height:1.1;margin:4px 0 0;
 
 const BODY = String.raw`
 window.LH_BODY=(function(){
-var D=[['politics','정치'],['economy','경제'],['society','사회'],['science_tech','과학·기술'],['sports','스포츠'],['stocks','주식'],['career','진로'],['culture','문화'],['health','건강'],['personal','개인'],['other','기타'],['climate','기타'],['real_estate','경제']];
-var dn=function(v){for(var i=0;i<D.length;i++)if(D[i][0]===v)return D[i][1];return v||'';};
+var D=${JSON.stringify(DECISION_DOMAINS.map((d) => [d, DECISION_DOMAIN_LABELS[d]]))},OLD=${JSON.stringify(DECISION_LEGACY_MAP)};
+// An older proposal may carry a removed domain: shown, and saved by an edit, as the app reads it.
+var dom=function(v){return OLD[v]||v;};
+var dn=function(v){v=dom(v);for(var i=0;i<D.length;i++)if(D[i][0]===v)return D[i][1];return v||'';};
 var open=function(c){return (c.refs&&c.refs.forecasts)||[];};
 var norm=function(s){return String(s||'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');};
 function match(c,t){var w=norm(t);if(!w)return [];var l=open(c).map(function(f){return {f:f,n:norm(f.label)};}).filter(function(x){return x.n;});
@@ -38,7 +41,7 @@ return {
         h.input('reason','사유',p.reason,{area:true,max:500})+h.input('note','메모',p.note,{optional:true,area:true,max:300});}
     return h.input('statement','명제',p.statement,{area:true,max:300})+
       '<div class="two">'+h.input('probability','확률 (%)',pct(p.probability),{max:5})+h.input('resolve_by','판정 기한',p.resolve_by,{type:'date',max:10})+'</div>'+
-      h.chips('domain','분야',D,p.domain,{required:true})+h.input('resolution_criteria','판정 기준',p.resolution_criteria,{area:true,max:500})+
+      h.chips('domain','분야',D,dom(p.domain),{required:true})+h.input('resolution_criteria','판정 기준',p.resolution_criteria,{area:true,max:500})+
       h.input('resolution_source','판정 출처',p.resolution_source,{optional:true,max:300})+h.input('rationale','근거',p.rationale,{optional:true,area:true,max:1000})+
       h.input('counter_arguments','반대 근거',p.counter_arguments,{optional:true,area:true,max:1000})+h.input('note','메모',p.note,{optional:true,area:true,max:300});},
   read:function(v,c){var n=num(v.probability);if(isNaN(n))return '확률은 0~100 사이, 소수 한 자리까지예요.';
