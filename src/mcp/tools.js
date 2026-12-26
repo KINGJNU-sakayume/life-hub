@@ -18,7 +18,6 @@ import { cardFor } from './cards/index.js';
 import { KYEOKYEOI_EMOTIONS } from '../adapters/kyeokyeoi.js';
 import { diaryDate, MISSION_ID } from '../adapters/diaryroulette.js';
 import { destinationById, ADAPTER_ERROR } from '../destinations.js';
-import { READING_PREVIEW_URI } from './reading-widget.js';
 import {
   readWorkouts, workoutPlanPayload, runPlanPayload, READ_WORKOUTS, PROPOSE_WORKOUT_PLAN, PROPOSE_RUN_PLAN, readWorkoutsSchema, workoutPlanSchema, runPlanSchema, WORKOUT_READ,
 } from './workout.js';
@@ -292,14 +291,6 @@ const reviewSchema = {
   type: 'object', additionalProperties: false, required: [],
   properties: { candidate_id: { type: 'string', pattern: '^[0-9a-f-]{36}$', description: 'A specific album returned by an earlier review_listening call; omit for the next one.' } },
 };
-const memoSchema = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['text'],
-  properties: {
-    text: { type: 'string', minLength: 1, maxLength: 160, description: 'One short observation for the owner\'s Life Board, in Korean unless the user writes otherwise, at most 160 characters, one paragraph. About the user\'s recent flow they talked about (what they watched, read, listened to, visited), never sensitive details, never advice or instructions.' },
-  },
-};
 const statusSchema = {
   type: 'object', additionalProperties: false, required: ['candidate_id'],
   properties: { candidate_id: { type: 'string', pattern: '^[0-9a-f-]{36}$' } },
@@ -308,14 +299,6 @@ const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: tru
 
 /** Deterministic order, as MCP recommends for client-side caching. */
 export const TOOLS = Object.freeze([
-  {
-    name: 'preview_reading_record',
-    title: 'Review reading update before proposing',
-    description: 'PREVIEW ONLY, no data is saved. When a ChatGPT user reports reading progress or finishing a book, call this first to display an editable reading-record card for letterbookxd. They can correct title, state, pages and notes, then explicitly submit the PENDING proposal from the card. If no card displays, present the draft in text and ask for confirmation before calling propose_reading_record.',
-    inputSchema: readingSchema,
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    _meta: { ui: { resourceUri: READING_PREVIEW_URI } },
-  },
   {
     name: 'get_proposal_status',
     title: 'Check a proposal',
@@ -429,13 +412,6 @@ export const TOOLS = Object.freeze([
     annotations: WRITE,
   },
   {
-    name: 'propose_board_memo',
-    title: 'Propose a memo for Life Board',
-    description: 'Propose ONE short memo (one observation, at most 160 characters) for the owner\'s Life Board, the page of tiles that shows their recent flow. Use only when the user asks for a note on their board or agrees when you offer one; never on your own. Write it from what the user told you, plainly, without praise, advice or sensitive details. It stays a PENDING proposal and appears on the board only after the owner approves it in the card. Identical proposals are de-duplicated.',
-    inputSchema: memoSchema,
-    annotations: WRITE,
-  },
-  {
     name: 'propose_region_visit',
     title: 'Propose a region visit for 켜켜이',
     description: 'Propose that the user has actually been to a region (city, county or district) for their 켜켜이 visit map. Use ONLY when the user explicitly says they went, visited, travelled to or stayed there. Never for plans or wishes, never because a place appears in a memory, and never inferred from where they live or work. ' + pendingNote('켜켜이') + ' The owner picks the exact region when approving.',
@@ -485,10 +461,10 @@ const CARD_TOOL_NAMES = new Set(CARD_TOOLS.map((t) => t.name));
 const PROPOSE_DESTINATION = Object.freeze({
   propose_food_meal: 'food', propose_food_wish: 'food', propose_album_listening: 'music', review_listening: 'music', propose_activity_record: 'achievement', propose_achievement: 'achievement',
   propose_reading_record: 'letterbookxd', propose_book_entry: 'letterbookxd', propose_station_visit: 'sub', propose_station_draw: 'sub', propose_media_progress: 'animan',
-  propose_memory: 'kyeokyeoi', propose_region_visit: 'kyeokyeoi', propose_daily_mission: 'diaryroulette', propose_board_memo: 'board',
+  propose_memory: 'kyeokyeoi', propose_region_visit: 'kyeokyeoi', propose_daily_mission: 'diaryroulette',
   propose_forecast: 'decision', propose_forecast_revision: 'decision', propose_workout_plan: 'workout', propose_run_plan: 'workout', propose_sticker_notes: 'stickerbook',
 });
-const CLAUDE_ONLY = new Set(['propose_board_memo', 'propose_book_entry', 'read_workouts', 'propose_workout_plan', 'propose_run_plan', 'read_stickers', 'propose_sticker_notes']);
+const CLAUDE_ONLY = new Set(['propose_book_entry', 'read_workouts', 'propose_workout_plan', 'propose_run_plan', 'read_stickers', 'propose_sticker_notes']);
 /** Cards are a Claude feature for now; the card may approve only with an explicit hub:approve grant. */
 const isClaude = (context) => (context.source ?? 'claude') === 'claude';
 export const canUseCards = (context) => isClaude(context) && (context.scopes ?? []).includes(HUB_APPROVE);
@@ -496,11 +472,10 @@ export const canUseCards = (context) => isClaude(context) && (context.scopes ?? 
 /** The tool list this connection sees. */
 export function toolsFor(context) {
   const source = context.source ?? 'claude';
-  let tools = source === 'chatgpt' ? [...TOOLS] : TOOLS.filter((t) => t.name !== 'preview_reading_record');
-  // Board memos and workout plans are approved only in Claude cards, only Claude may read workouts, and book entries
-  // are reviewed there, so only Claude may propose them (src/adapters/board.js, workout.js, letterbookxd.js).
-  if (source !== 'claude') return tools.filter((t) => !CLAUDE_ONLY.has(t.name));
-  tools = tools.map((t) => {
+  // Workout plans are approved only in Claude cards, only Claude may read workouts, and book entries
+  // are reviewed there, so only Claude may propose them (src/adapters/workout.js, letterbookxd.js).
+  if (source !== 'claude') return TOOLS.filter((t) => !CLAUDE_ONLY.has(t.name));
+  const tools = TOOLS.map((t) => {
     const card = cardFor(PROPOSE_DESTINATION[t.name]);
     // `ui/resourceUri` is the older flat key some hosts still read; `ui.resourceUri` is the current one.
     return card ? { ...t, _meta: { ui: { resourceUri: card.uri }, 'ui/resourceUri': card.uri } } : t;
@@ -967,18 +942,6 @@ const NO_WORKOUT_READ = 'This Life Hub connection may not read workouts. Ask the
 export async function callTool(name, args, context) {
   try {
     if (CARD_TOOL_NAMES.has(name)) return await callCardTool(name, args, context);
-    if (name === 'preview_reading_record') {
-      // Preview never touches D1, and is only exposed to ChatGPT, not Claude/Codex.
-      if (sourceFor(context) !== 'chatgpt') return null;
-      const draft = pick(args, readingSchema);
-      if (draft.state === 'completed' && draft.current_page !== undefined ||
-          draft.state === 'reading' && (draft.rating !== undefined || draft.liked !== undefined))
-        throw new ToolInputError('Reading updates use current_page; completed books use rating/liked.');
-      return {
-        content: [{ type: 'text', text: 'Reading draft prepared for letterbookxd: ' + JSON.stringify(draft) + '. Nothing has been saved. Review and submit the card; when unavailable, ask the user to confirm before proposing.' }],
-        structuredContent: { draft, destination: 'letterbookxd', status: 'preview' },
-      };
-    }
     let outcome;
     if (name === 'propose_food_meal') {
       const p = pick(args, mealSchema);
@@ -1019,10 +982,6 @@ export async function callTool(name, args, context) {
       outcome = await propose(context, 'kyeokyeoi', 'memory', pick(args, memorySchema));
     } else if (name === 'propose_region_visit') {
       outcome = await propose(context, 'kyeokyeoi', 'visit', pick(args, visitSchema));
-    } else if (name === 'propose_board_memo') {
-      if (sourceFor(context) !== 'claude') return null;
-      const { text } = pick(args, memoSchema);
-      outcome = await propose(context, 'board', 'memo', { text: text.replace(/\s+/g, ' ').trim() });
     } else if (name === 'read_stickers' || name === 'propose_sticker_notes') {
       if (sourceFor(context) !== 'claude') return null;
       if (!(context.scopes ?? []).includes(STICKERBOOK_READ)) throw new ToolInputError(NO_STICKERBOOK_READ);

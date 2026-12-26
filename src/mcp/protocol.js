@@ -9,7 +9,6 @@
  */
 import { toolsFor, callTool } from './tools.js';
 import { CARD_RESOURCES, readCardResource } from './cards/index.js';
-import { READING_PREVIEW_URI, READING_PREVIEW_HTML } from './reading-widget.js';
 
 export const MODERN_VERSIONS = Object.freeze(['2026-07-28']);
 export const LEGACY_VERSIONS = Object.freeze(['2025-11-25', '2025-06-18', '2025-03-26']);
@@ -95,10 +94,8 @@ export async function handleMcpRequest(request, context) {
     result: { ...result, resultType: 'complete', _meta: { ...(result._meta ?? {}), 'io.modelcontextprotocol/serverInfo': SERVER_INFO } },
   });
   const notFound = () => rpcError(era === 'modern' ? 404 : 200, id, -32601, `Method not found: ${method}`);
-  const isChatgpt = context.source === 'chatgpt';
-  // UI resources: ChatGPT's reading preview, and the Claude cards. Codex gets neither.
-  const isClaude = (context.source ?? 'claude') === 'claude';
-  const hasResources = isChatgpt || isClaude;
+  // UI resources (the cards) are for Claude only; ChatGPT and Codex get the plain proposal tools.
+  const hasResources = (context.source ?? 'claude') === 'claude';
   // Advertise MCP Apps support (SEP-1724 extension negotiation) wherever UI resources are served.
   const uiExtension = hasResources ? { extensions: { [UI_EXTENSION]: { mimeTypes: ['text/html;profile=mcp-app'] } } } : {};
 
@@ -115,20 +112,15 @@ export async function handleMcpRequest(request, context) {
       if (era !== 'legacy') return notFound();
       return ok({});
     case 'tools/list':
-      // ChatGPT keeps its reading preview; Claude's propose tools point at cards (+ app-only card tools
-      // with hub:approve); Codex sees the plain proposal tools.
+      // Claude's propose tools point at cards (+ app-only card tools with hub:approve); ChatGPT and Codex
+      // see the plain proposal tools.
       return ok({ tools: toolsFor(context), ttlMs: CACHE_MS, cacheScope: 'private' });
     case 'resources/list':
       if (!hasResources) return notFound();
-      return ok({ resources: isChatgpt ? [{
-        uri: READING_PREVIEW_URI, name: 'reading-preview', title: 'Reading record preview',
-        mimeType: 'text/html;profile=mcp-app',
-      }] : CARD_RESOURCES, ttlMs: CACHE_MS, cacheScope: 'private' });
+      return ok({ resources: CARD_RESOURCES, ttlMs: CACHE_MS, cacheScope: 'private' });
     case 'resources/read': {
       if (!hasResources) return notFound();
-      const content = isChatgpt ?
-        (params.uri === READING_PREVIEW_URI ? { uri: READING_PREVIEW_URI, mimeType: 'text/html;profile=mcp-app', text: READING_PREVIEW_HTML } : null) :
-        readCardResource(params.uri);
+      const content = readCardResource(params.uri);
       if (!content) return rpcError(era === 'modern' ? 404 : 200, id, -32002, 'Resource not found');
       // 2026-07-28 caching: resources/list and resources/read MUST carry ttlMs + cacheScope.
       return ok({ contents: [content], ttlMs: CACHE_MS, cacheScope: 'private' });

@@ -11,7 +11,6 @@ import { SUB_CARD_URI, SUB_CARD_HTML } from './sub.js';
 import { ANIMAN_CARD_URI, ANIMAN_CARD_HTML } from './animan.js';
 import { MUSIC_CARD_URI, MUSIC_CARD_HTML } from './music.js';
 import { LETTERBOOKXD_CARD_URI, LETTERBOOKXD_CARD_HTML } from './letterbookxd.js';
-import { BOARD_CARD_URI, BOARD_CARD_HTML } from './board.js';
 import { DECISION_CARD_URI, DECISION_CARD_HTML } from './decision.js';
 import { WORKOUT_CARD_URI, WORKOUT_CARD_HTML } from './workout.js';
 import { STICKERBOOK_CARD_URI, STICKERBOOK_CARD_HTML } from './stickerbook.js';
@@ -30,7 +29,6 @@ const CARDS = Object.freeze({
   decision: { uri: DECISION_CARD_URI, html: DECISION_CARD_HTML, name: 'life-hub-card-decision', title: 'Decision 예측 카드', labels: { forecast: '새 예측', forecast_revision: '확률 수정' } },
   workout: { uri: WORKOUT_CARD_URI, html: WORKOUT_CARD_HTML, name: 'life-hub-card-workout', title: 'workout 운동 계획 카드', labels: { workout_plan: '운동 계획', run_plan: '러닝 목표' } },
   stickerbook: { uri: STICKERBOOK_CARD_URI, html: STICKERBOOK_CARD_HTML, name: 'life-hub-card-stickerbook', title: '스티커북 설명 카드', labels: { sticker_notes: '스티커 설명' } },
-  board: { uri: BOARD_CARD_URI, html: BOARD_CARD_HTML, name: 'life-hub-card-board', title: 'Life Board 메모 카드', labels: { memo: '보드 메모' } },
 });
 
 export const cardFor = (destination) => CARDS[canonicalDestinationId(destination)] ?? null;
