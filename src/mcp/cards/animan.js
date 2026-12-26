@@ -7,7 +7,8 @@ import { cardDocument } from './shell.js';
 
 const CSS = `.band{height:6px;border-radius:999px;background:var(--ac,#03acb1)}`;
 
-const BODY = String.raw`
+/** Also used by the batch card (batch.js), which shows `row` in its list and this body's own form while editing. */
+export const ANIMAN_CARD_BODY = String.raw`
 window.LH_BODY=(function(){
 var K=[['episode','애니 · 화'],['volume','만화 · 권']];
 var series=function(c){return (c.refs&&c.refs.series)||[];};
@@ -18,6 +19,7 @@ function what(p){var u=p.kind==='episode'?'화':'권',s=p.season?p.season+'기 '
 var nums=function(v){if(!v)return [];return v.split(/[\s,·]+/).filter(Boolean).map(Number);};
 var whole=function(n,hi){return n>=1&&n<=hi&&Math.floor(n)===n;};
 return {
+  row:function(c){var p=c.payload,n=match(c,p.title).length;return {title:p.title,meta:(p.kind==='episode'?'애니 ':'만화 ')+what(p),warn:n===1?'':n?'여러 작품과 맞아요':'카탈로그에 없어요'};},
   view:function(c,h){var p=c.payload,hit=match(c,p.title),s=hit.length===1?hit[0]:null;
     return '<div class="band" style="--ac:'+h.esc(s&&s.group||'#03acb1')+'"></div><div><h2>'+h.esc(s?s.label:p.title)+'</h2><p class="meta">'+h.esc((p.kind==='episode'?'애니 ':'만화 ')+what(p))+'</p></div>'+
       h.facts([['작품',s?'':(hit.length?'여러 작품과 맞아요 · 앱에서 확인':'카탈로그에 없어요 · 앱에서 확인')]])+h.note(p.note);},
@@ -37,4 +39,4 @@ return {
 `;
 
 export const ANIMAN_CARD_URI = 'ui://life-hub/card-animan.html';
-export const ANIMAN_CARD_HTML = cardDocument('Life Hub · AniMan', BODY, CSS);
+export const ANIMAN_CARD_HTML = cardDocument('Life Hub · AniMan', ANIMAN_CARD_BODY, CSS);

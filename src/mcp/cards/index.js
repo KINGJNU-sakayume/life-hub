@@ -14,6 +14,7 @@ import { LETTERBOOKXD_CARD_URI, LETTERBOOKXD_CARD_HTML } from './letterbookxd.js
 import { DECISION_CARD_URI, DECISION_CARD_HTML } from './decision.js';
 import { WORKOUT_CARD_URI, WORKOUT_CARD_HTML } from './workout.js';
 import { STICKERBOOK_CARD_URI, STICKERBOOK_CARD_HTML } from './stickerbook.js';
+import { BATCH_CARD_URI, BATCH_CARD_HTML } from './batch.js';
 import { CARD_MIME, CARD_RESOURCE_META } from './shell.js';
 import { canonicalDestinationId } from '../../destinations.js';
 
@@ -31,9 +32,15 @@ const CARDS = Object.freeze({
   stickerbook: { uri: STICKERBOOK_CARD_URI, html: STICKERBOOK_CARD_HTML, name: 'life-hub-card-stickerbook', title: '스티커북 설명 카드', labels: { sticker_notes: '스티커 설명' } },
 });
 
+/** Pages that are not about one candidate of one app. */
+const PAGES = Object.freeze([
+  { uri: BATCH_CARD_URI, html: BATCH_CARD_HTML, name: 'life-hub-card-batch', title: '한꺼번에 검토 카드' },
+]);
+const ALL = Object.freeze([...Object.values(CARDS), ...PAGES]);
+
 export const cardFor = (destination) => CARDS[canonicalDestinationId(destination)] ?? null;
-export const CARD_RESOURCES = Object.freeze(Object.values(CARDS).map((c) => ({ uri: c.uri, name: c.name, title: c.title, mimeType: CARD_MIME })));
+export const CARD_RESOURCES = Object.freeze(ALL.map((c) => ({ uri: c.uri, name: c.name, title: c.title, mimeType: CARD_MIME })));
 export function readCardResource(uri) {
-  const card = Object.values(CARDS).find((c) => c.uri === uri);
+  const card = ALL.find((c) => c.uri === uri);
   return card ? { uri, mimeType: CARD_MIME, text: card.html, _meta: CARD_RESOURCE_META } : null;
 }

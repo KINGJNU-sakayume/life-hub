@@ -12,7 +12,8 @@ export class TestD1 {
     const statement = this.sqlite.prepare(sql);
     return { bind(...args) {
       return {
-        run: async () => ({ meta: { changes: statement.run(...args).changes } }),
+        // Like D1, run() also returns the rows of a SELECT, which is how a batch reads.
+        run: async () => (/^\s*SELECT/i.test(sql) ? { results: statement.all(...args), meta: { changes: 0 } } : { results: [], meta: { changes: statement.run(...args).changes } }),
         first: async () => statement.get(...args) ?? null,
         all: async () => ({ results: statement.all(...args) }),
       };

@@ -62,27 +62,15 @@ textarea{min-height:76px;padding:10px 12px;resize:vertical}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 `;
 
-/*
- * Runs inside the card iframe. `B` is the destination body: { view(c, h), edit(c, h), read(values, c, h) → payload | error text |
- * { error, field } } (`field`: the input or chip group to mark and focus)
- * and optionally bind(form, c, h) (wire dynamic parts of the edit form, e.g. a picker) and preApprove(c, h) → null |
- * { message, later } (something the app would still ask: offer 「수정」 or approve with a last check in the app).
- * Also optional: noEdit / approveLabel (a body without 「수정」, e.g. the roulette), foot(c, h) → footer HTML or null,
- * cardOnly: what to say instead of 「앱에서 검토」 when the card cannot approve (an app without a review screen),
- * mount(root, c, h) after each view render (animations), afterApprove(c, open) once an approval went through,
- * act(name, button, c, x) for the body's own buttons: x.mode('item') edits inside the view, x.save(payload, live) stores an
- * edit (when that fails the item stays open, with what the owner typed), x.error(element, message). The body sees h.mode, h.busy, h.can (the owner may still decide here) and h.thumbs.
- */
-const RUNTIME = String.raw`
-(function(){
-var B=window.LH_BODY, root=document.getElementById('root');
-var S={card:null,ticket:null,mode:'view',busy:false,error:null,live:''};
+/* Every page: the host bridge, the helpers a body gets (H), choice chips and reading a form. The page defines render() and onToolResult(params). */
+const CORE = String.raw`
+var root=document.getElementById('root');
 var seq=0, waiting={};
 function post(m){window.parent.postMessage(m,'*');}
 function request(method,params){return new Promise(function(ok,no){var id=++seq;waiting[id]={ok:ok,no:no};post({jsonrpc:'2.0',id:id,method:method,params:params});});}
 function notify(method,params){post({jsonrpc:'2.0',method:method,params:params});}
 var esc=function(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};
-var H={esc:esc,appLink:function(t,path){return appLink(t,path);},
+var H={esc:esc,
   date:function(d){if(!/^\d{4}-\d{2}-\d{2}$/.test(d||''))return '';var p=d.split('-'),t=new Date(),today=t.getFullYear()+'-'+('0'+(t.getMonth()+1)).slice(-2)+'-'+('0'+t.getDate()).slice(-2);
     return (Number(p[0])!==t.getFullYear()?p[0]+'년 ':'')+Number(p[1])+'월 '+Number(p[2])+'일'+(d===today?' (오늘)':'');},
   isDate:function(v){if(!/^\d{4}-\d{2}-\d{2}$/.test(v||''))return false;var t=new Date(v+'T00:00:00Z');return !isNaN(t)&&t.toISOString().slice(0,10)===v;},
@@ -95,18 +83,108 @@ var H={esc:esc,appLink:function(t,path){return appLink(t,path);},
     return '<div class="field"><span class="lbl" id="l-'+name+'">'+esc(label)+(o.required?'':' <span class="opt">선택</span>')+'</span><div class="chips" role="group" aria-labelledby="l-'+name+'" data-chips="'+name+'"'+(o.required?' data-required="1"':'')+(o.multi?' data-multi="'+o.multi+'"':'')+'>'+
     options.map(function(x){return '<button type="button" class="chip" data-value="'+esc(x[0])+'" aria-pressed="'+on(x[0])+'">'+esc(x[1])+'</button>';}).join('')+'</div></div>';}
 };
+function bt(cls,act,txt,x){return '<button type="button" class="'+cls+'" data-act="'+act+'"'+(x||'')+'>'+txt+'</button>';}
+function co(cls,t,r){return '<p class="callout c-'+cls+'" role="'+r+'">'+t+'</p>';}
+// Keep the live form (including bound pickers and chip selections) on local validation errors.
+function showEditError(form,message,field){
+  var alert=root.querySelector('#edit-error');
+  if(!alert){
+    alert=document.createElement('p');alert.id='edit-error';alert.className='callout c-err';
+    alert.setAttribute('role','alert');alert.tabIndex=-1;form.after(alert);
+  }
+  alert.textContent=message;
+  form.querySelectorAll('[aria-describedby="edit-error"]').forEach(function(x){x.removeAttribute('aria-invalid');x.removeAttribute('aria-describedby');});
+  var el=field&&form.querySelector('[name="'+field+'"]:not([type=hidden]),[data-chips="'+field+'"]');
+  if(!el){alert.focus();return;}
+  if(el.matches('input,textarea'))el.setAttribute('aria-invalid','true');
+  el.setAttribute('aria-describedby',alert.id);
+  (el.dataset.chips?el.querySelector('.chip'):el).focus();
+}
+// A tap on a choice chip: one of a group, or several up to its limit; tapping again clears it.
+function chipTap(e){
+  var chip=e.target.closest('.chip');
+  if(chip){var g=chip.parentNode,on=chip.getAttribute('aria-pressed')==='true';
+    if(g.dataset.multi){if(on||g.querySelectorAll('[aria-pressed=true]').length<Number(g.dataset.multi))chip.setAttribute('aria-pressed',String(!on));return true;}
+    if(on&&g.dataset.required)return true;
+    g.querySelectorAll('.chip').forEach(function(x){x.setAttribute('aria-pressed','false');});if(!on)chip.setAttribute('aria-pressed','true');return true;}
+  return false;}
+// What the owner typed, as the body reads it; or null after showing what to fix.
+function formPayload(f,B,card){var v={};
+  // A half-typed date or number reads as empty: say so instead of dropping it.
+  var half=[].filter.call(f.elements,function(x){return x.name&&x.validity&&x.validity.badInput;})[0];
+  f.querySelectorAll('input[name],textarea[name]').forEach(function(x){v[x.name]=x.value.trim();});
+  f.querySelectorAll('[data-chips]').forEach(function(g){var on=g.querySelectorAll('[aria-pressed=true]');
+    v[g.dataset.chips]=g.dataset.multi?[].map.call(on,function(x){return x.dataset.value;}):(on[0]?on[0].dataset.value:'');});
+  var p=half?{error:half.type==='date'?'날짜를 확인해 주세요.':'숫자를 확인해 주세요.',field:half.name}:B.read(v,card,H);
+  if(typeof p==='string')p={error:p};
+  if(typeof p.error==='string'){showEditError(f,p.error,p.field);return null;}
+  return p;}
+var ready=false, queued=null;
+function answer(id,result,error){post(error?{jsonrpc:'2.0',id:id,error:error}:{jsonrpc:'2.0',id:id,result:result});}
+`;
+
+/* Last on every page: messages from the host, then the handshake. */
+const START = String.raw`
+window.addEventListener('message',function(e){
+  if(e.source!==window.parent)return;var m=e.data;if(!m||m.jsonrpc!=='2.0')return;
+  // A response to one of our requests.
+  if(m.method===undefined){if(m.id!=null&&waiting[m.id]){var w=waiting[m.id];delete waiting[m.id];m.error?w.no(m.error):w.ok(m.result);}return;}
+  // A request from the host: always answer (hosts check liveness with ping).
+  if(m.id!=null){
+    if(m.method==='ping'||m.method==='ui/resource-teardown')answer(m.id,{});
+    else answer(m.id,null,{code:-32601,message:'Method not found'});
+    return;}
+  // Notifications.
+  if(m.method==='ui/notifications/tool-result'){if(ready)onToolResult(m.params);else queued=m.params;}
+  else if(m.method==='ui/notifications/host-context-changed'&&m.params)theme(m.params.theme);
+});
+function theme(t){if(t==='dark'||t==='light')document.documentElement.dataset.theme=t;}
+if(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)theme('dark');
+function size(){var r=document.documentElement.getBoundingClientRect();notify('ui/notifications/size-changed',{width:Math.ceil(r.width),height:Math.ceil(r.height)});}
+render();
+// Handshake exactly like the MCP Apps SDK: ui/initialize → ui/notifications/initialized, and only then
+// size updates and tool calls. Retry if the first request got lost while the host's sandbox was starting.
+var attempts=0;
+function connect(){
+  attempts++;var done=false;
+  request('ui/initialize',{appInfo:{name:'life-hub-card',version:'1.1.0'},appCapabilities:{availableDisplayModes:['inline']},protocolVersion:'2026-01-26'}).then(function(r){
+    if(ready)return;ready=done=true;
+    theme(r&&r.hostContext&&r.hostContext.theme);
+    post({jsonrpc:'2.0',method:'ui/notifications/initialized'});
+    size();if(window.ResizeObserver)new ResizeObserver(size).observe(document.body);
+    if(queued){var q=queued;queued=null;onToolResult(q);}
+  },function(){});
+  setTimeout(function(){if(!done&&!ready&&attempts<3)connect();},2000);
+}
+connect();
+`;
+
+/*
+ * Runs inside the card iframe. `B` is the destination body: { view(c, h), edit(c, h), read(values, c, h) → payload | error text |
+ * { error, field } } (`field`: the input or chip group to mark and focus)
+ * and optionally bind(form, c, h) (wire dynamic parts of the edit form, e.g. a picker) and preApprove(c, h) → null |
+ * { message, later } (something the app would still ask: offer 「수정」 or approve with a last check in the app).
+ * Also optional: noEdit / approveLabel (a body without 「수정」, e.g. the roulette), foot(c, h) → footer HTML or null,
+ * askText: the question before rejecting, cardOnly: what to say instead of 「앱에서 검토」 when the card cannot approve (an app without a review screen),
+ * mount(root, c, h) after each view render (animations), afterApprove(c, open) once an approval went through,
+ * act(name, button, c, x) for the body's own buttons: x.mode('item') edits inside the view, x.save(payload, live) stores an
+ * edit (when that fails the item stays open, with what the owner typed), x.error(element, message). The body sees h.mode, h.busy, h.can (the owner may still decide here) and h.thumbs.
+ */
+const CARD_RUNTIME = String.raw`
+var B=window.LH_BODY;
+H.appLink=function(t,path){return appLink(t,path);};
+var S={card:null,ticket:null,mode:'view',busy:false,error:null,live:''};
 var PILL={pending:['검토 대기','p-wait'],edited:['수정함','p-edit'],editing:['수정 중','p-edit'],busy:['처리 중…','p-edit'],approved:['승인됨','p-ok'],review:['확인 필요','p-warn'],
   confirmed:['저장됨','p-done'],rejected:['거절됨','p-off'],error:['다시 확인','p-err'],drawn:['오늘의 미션','p-ok']};
 function pill(){var c=S.card;if(S.error)return PILL.error;if(S.busy)return PILL.busy;if(S.mode==='edit'||S.mode==='item')return PILL.editing;
   if(c.status==='pending')return c.revision>0?PILL.edited:PILL.pending;if(c.status==='approved')return c.needs_app_review?PILL.review:PILL.approved;return PILL[c.status]||PILL.pending;}
-function bt(cls,act,txt,x){return '<button type="button" class="'+cls+'" data-act="'+act+'"'+(x||'')+'>'+txt+'</button>';}
 function fl(t){return '<div class="foot"><p class="fl">'+t+'</p></div>';}
 function appLink(text,path){return S.card.app_url?bt('link','open',esc(text||S.card.app+' 열기'),path?' data-path="'+esc(path)+'"':''):'';}
 var GROW='<span class="grow"></span>';
 function footer(){var c=S.card,a=esc(c.app),dis=S.busy?' disabled':'';
   if(S.mode==='edit')return '<div class="foot">'+bt('link','cancel','취소')+GROW+bt('btn pri','save','변경 반영',dis)+'</div>';
   if(S.mode==='pre')return '<div class="foot">'+bt('link','cancel','취소')+bt('link','later',esc(S.pre.later))+GROW+bt('btn pri','edit','수정')+'</div>';
-  if(S.mode==='confirm')return '<div class="confirm" role="alertdialog" aria-label="거절 확인"><p>거절할까요? '+a+'에 저장되지 않아요.</p>'+bt('link','cancel','취소')+bt('btn danger','reject','거절하기')+'</div>';
+  if(S.mode==='confirm')return '<div class="confirm" role="alertdialog" aria-label="거절 확인"><p>'+(B.askText||'거절할까요? '+a+'에 저장되지 않아요.')+'</p>'+bt('link','cancel','취소')+bt('btn danger','reject','거절하기')+'</div>';
   if(B.foot){var own=B.foot(c,H);if(own!=null)return own;}
   if(c.status==='approved')return fl((c.needs_app_review?'승인했어요. '+a+'를 열면 한 번 더 확인해요. ':'승인했어요. 다음에 '+a+'를 열면 저장을 시도해요. ')+appLink());
   if(c.status==='confirmed')return fl(a+'에 저장했어요.');
@@ -116,7 +194,6 @@ function footer(){var c=S.card,a=esc(c.app),dis=S.busy?' disabled':'';
   var opt=function(v){return typeof v==='function'?v(c):v;},edit=opt(B.noEdit)?'':bt('btn','edit','수정',dis);
   var right=c.approve==='ok'?edit+bt('btn pri','approve',S.busy?'처리 중…':(opt(B.approveLabel)||'승인'),dis):edit;
   return (c.approve==='ok'?'':'<p class="line">승인은 앱에서 해요. '+appLink()+'</p>')+'<div class="foot">'+bt('link','ask','거절',dis)+GROW+right+'</div>';}
-function co(cls,t,r){return '<p class="callout c-'+cls+'" role="'+r+'">'+t+'</p>';}
 function callout(){var c=S.card;
   if(S.error)return co('err',S.error==='expired'?'이 카드는 만료됐어요.':S.error==='conflict'?'다른 곳에서 먼저 바뀌었어요. 새로 고친 뒤 다시 확인해 주세요.':esc(S.error),'alert');
   if(S.mode==='pre')return co('info',esc(S.pre.message),'status');
@@ -156,27 +233,8 @@ function settle(name,live){var want=name==='card_approve'?'approved':'rejected';
     if(!S.error){if(S.card.status===want||S.card.status==='confirmed'){finish(name,live);return;}S.error='다른 곳에서 먼저 바뀌었어요. 최신 내용으로 바꿨으니 다시 확인해 주세요.';}
     S.live='';render();},
     function(){S.busy=false;S.error='conflict';S.live='';render();});}
-// Keep the live form (including bound pickers and chip selections) on local validation errors.
-function showEditError(form,message,field){
-  var alert=root.querySelector('#edit-error');
-  if(!alert){
-    alert=document.createElement('p');alert.id='edit-error';alert.className='callout c-err';
-    alert.setAttribute('role','alert');alert.tabIndex=-1;form.after(alert);
-  }
-  alert.textContent=message;
-  form.querySelectorAll('[aria-describedby="edit-error"]').forEach(function(x){x.removeAttribute('aria-invalid');x.removeAttribute('aria-describedby');});
-  var el=field&&form.querySelector('[name="'+field+'"]:not([type=hidden]),[data-chips="'+field+'"]');
-  if(!el){alert.focus();return;}
-  if(el.matches('input,textarea'))el.setAttribute('aria-invalid','true');
-  el.setAttribute('aria-describedby',alert.id);
-  (el.dataset.chips?el.querySelector('.chip'):el).focus();
-}
 root.addEventListener('click',function(e){
-  var chip=e.target.closest('.chip');
-  if(chip){var g=chip.parentNode,on=chip.getAttribute('aria-pressed')==='true';
-    if(g.dataset.multi){if(!on&&g.querySelectorAll('[aria-pressed=true]').length>=Number(g.dataset.multi))return;chip.setAttribute('aria-pressed',String(!on));return;}
-    if(on&&g.dataset.required)return;
-    g.querySelectorAll('.chip').forEach(function(x){x.setAttribute('aria-pressed','false');});if(!on)chip.setAttribute('aria-pressed','true');return;}
+  if(chipTap(e))return;
   var b=e.target.closest('[data-act]');if(!b)return;var a=b.dataset.act;
   if(a==='edit'){S.mode='edit';render();var f=root.querySelector('input,textarea');if(f)f.focus();}
   else if(a==='cancel')go('view');
@@ -186,58 +244,14 @@ root.addEventListener('click',function(e){
   else if(a==='later')act('card_approve',{revision:S.card.revision,app_review:true},'승인했어요. 앱에서 한 번 더 확인해요.');
   else if(a==='refresh')act('card_refresh',{},'최신 내용을 불러왔어요.');
   else if(a==='open'&&S.card.app_url)request('ui/open-link',{url:S.card.app_url+(b.dataset.path||'')}).catch(function(){});
-  else if(a==='save'){var f=root.querySelector('#ef'),v={};
-    f.querySelectorAll('input[name],textarea[name]').forEach(function(x){v[x.name]=x.value.trim();});
-    f.querySelectorAll('[data-chips]').forEach(function(g){var on=g.querySelectorAll('[aria-pressed=true]');
-      v[g.dataset.chips]=g.dataset.multi?[].map.call(on,function(x){return x.dataset.value;}):(on[0]?on[0].dataset.value:'');});
-    // A half-typed date or number reads as empty: say so instead of dropping it.
-    var half=[].filter.call(f.elements,function(x){return x.name&&x.validity&&x.validity.badInput;})[0];
-    var payload=half?{error:half.type==='date'?'날짜를 확인해 주세요.':'숫자를 확인해 주세요.',field:half.name}:B.read(v,S.card,H);
-    if(typeof payload==='string')payload={error:payload};
-    if(typeof payload.error==='string'){showEditError(f,payload.error,payload.field);return;}
-    S.mode='view';act('card_edit',{revision:S.card.revision,payload:payload},'수정했어요.');}
+  else if(a==='save'){var payload=formPayload(root.querySelector('#ef'),B,S.card);if(payload){S.mode='view';act('card_edit',{revision:S.card.revision,payload:payload},'수정했어요.');}}
   else if(B.act)B.act(a,b,S.card,{mode:go,save:function(p,l){act('card_edit',{revision:S.card.revision,payload:p},l);},error:showEditError});
 });
-var ready=false, queued=null;
-function answer(id,result,error){post(error?{jsonrpc:'2.0',id:id,error:error}:{jsonrpc:'2.0',id:id,result:result});}
 function onToolResult(params){take(params);render();
   // A card re-drawn from conversation history shows the proposal-time state; load the current one quietly.
   if(S.ticket&&S.card&&!S.synced){var original=S.card;S.synced=true;request('tools/call',{name:'card_refresh',arguments:{candidate_id:S.card.candidate_id,ticket:S.ticket}}).then(function(r){
     if(S.card!==original||S.mode!=='view'||S.busy)return;
     if(r&&!r.isError){take(r);render();}else if(r&&r.structuredContent&&r.structuredContent.error==='expired'){S.error='expired';render();}},function(){});}}
-window.addEventListener('message',function(e){
-  if(e.source!==window.parent)return;var m=e.data;if(!m||m.jsonrpc!=='2.0')return;
-  // A response to one of our requests.
-  if(m.method===undefined){if(m.id!=null&&waiting[m.id]){var w=waiting[m.id];delete waiting[m.id];m.error?w.no(m.error):w.ok(m.result);}return;}
-  // A request from the host: always answer (hosts check liveness with ping).
-  if(m.id!=null){
-    if(m.method==='ping'||m.method==='ui/resource-teardown')answer(m.id,{});
-    else answer(m.id,null,{code:-32601,message:'Method not found'});
-    return;}
-  // Notifications.
-  if(m.method==='ui/notifications/tool-result'){if(ready)onToolResult(m.params);else queued=m.params;}
-  else if(m.method==='ui/notifications/host-context-changed'&&m.params)theme(m.params.theme);
-});
-function theme(t){if(t==='dark'||t==='light')document.documentElement.dataset.theme=t;}
-if(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)theme('dark');
-function size(){var r=document.documentElement.getBoundingClientRect();notify('ui/notifications/size-changed',{width:Math.ceil(r.width),height:Math.ceil(r.height)});}
-render();
-// Handshake exactly like the MCP Apps SDK: ui/initialize → ui/notifications/initialized, and only then
-// size updates and tool calls. Retry if the first request got lost while the host's sandbox was starting.
-var attempts=0;
-function connect(){
-  attempts++;var done=false;
-  request('ui/initialize',{appInfo:{name:'life-hub-card',version:'1.1.0'},appCapabilities:{availableDisplayModes:['inline']},protocolVersion:'2026-01-26'}).then(function(r){
-    if(ready)return;ready=done=true;
-    theme(r&&r.hostContext&&r.hostContext.theme);
-    post({jsonrpc:'2.0',method:'ui/notifications/initialized'});
-    size();if(window.ResizeObserver)new ResizeObserver(size).observe(document.body);
-    if(queued){var q=queued;queued=null;onToolResult(q);}
-  },function(){});
-  setTimeout(function(){if(!done&&!ready&&attempts<3)connect();},2000);
-}
-connect();
-})();
 `;
 
 /** Leading indentation and comment-only lines are dropped (the scripts have no multi-line string literals). */
@@ -245,11 +259,14 @@ const compact = (code) => code.replace(/\n\s*\/\/[^\n]*/g, '').replace(/\n\s+/g,
   // A line ending (or the next one starting) with a continuation character cannot rely on ASI: join them.
   .replace(/([{;,(+:?&|=])\n/g, '$1').replace(/\n([})\]+,.?:])/g, '$1');
 
-/** A complete card document: shared shell + one destination body script (+ optional body styles). */
-export function cardDocument(title, bodyScript, bodyCss = '') {
+/**
+ * A complete card document: shared shell + one destination body script (+ optional body styles). `runtime` is the script that
+ * drives the body: one candidate (the default), or another page's own (batch.js, recap.js).
+ */
+export function cardDocument(title, bodyScript, bodyCss = '', runtime = CARD_RUNTIME) {
   return '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     `<title>${title}</title><style>${(CSS + bodyCss).replace(/\n/g, '')}</style></head><body><div id="root"></div>` +
-    `<script>${compact(bodyScript)}</script><script>${compact(RUNTIME)}</script></body></html>`;
+    `<script>${compact(bodyScript)}</script><script>(function(){${compact(CORE + runtime + START)}})();</script></body></html>`;
 }
 
 /** Resource `_meta.ui`: no external domains at all; the host draws no extra border (the card has its own). */

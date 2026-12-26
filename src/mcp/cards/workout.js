@@ -61,7 +61,8 @@ function runView(p,h){var sum=function(f){return p.sections.reduce(function(a,s)
     p.sections.map(function(s,i){var b=(p.before||[])[i],was=b?pace(b):'',same=was===pace(s);
       return '<li'+(same?' class="same"':'')+'><div class="r"><b>'+h.esc(s.name)+'</b><span class="n">'+h.esc(pace(s))+'</span></div>'+(was&&!same?'<p class="was">지난번 '+h.esc(was)+'</p>':'')+'</li>';}).join('')+
     (p.note?'<li><p class="say">'+h.esc(p.note)+'</p></li>':'')+'</ul>';}
-function runEdit(p,h){return p.sections.map(function(s,i){var f=function(name,label,v){return h.input(i+'-'+name,label,v,{max:6}).replace('type="text"','type="text" inputmode="decimal"');};
+function num(h,name,label,v,o){return h.input(name,label,v,{max:6,optional:o}).replace('type="text"','type="text" inputmode="decimal"');}
+function runEdit(p,h){return p.sections.map(function(s,i){var f=function(name,label,v){return num(h,i+'-'+name,label,v);};
   return '<fieldset><legend>'+h.esc(s.name)+'</legend><div class="nums">'+f('min','시간 (분)',s.seconds/60)+f('speed','속도 (km/h)',s.speed)+(s.incline!=null?f('incline','경사 (%)',s.incline):'')+'</div></fieldset>';}).join('');}
 function runRead(v,p){var out=JSON.parse(JSON.stringify(p)),bad='';
   out.sections.forEach(function(s,i){var min=n(v[i+'-min']);s.seconds=min*60;s.speed=n(v[i+'-speed']);if(s.incline!=null)s.incline=n(v[i+'-incline']);
@@ -76,13 +77,13 @@ return {
       gone.map(function(b){return lost(h,b,'루틴에서 빼기',link(h,'out',b.exercise_id,'변경 빼기',b.name));}).join('')+
       left.map(function(e){return lost(h,e,'넣지 않기',link(h,'back',e.exercise_id,'다시 넣기',e.name));}).join('')+'</ul>';},
   act:function(a,b,c,x){if(a!=='out'&&a!=='back')return;var p=swap(c,b.dataset.id,a==='back'),li=b.closest('li');
-    if(!p.exercises.length)x.error(li,'넣을 운동이 하나는 있어야 해요. 모두 빼려면 거절해 주세요.');
+    if(!p.exercises.length)x.error(li,'모두 빼려면 거절해 주세요.');
     else if(p.exercises.length>${PLAN_EXERCISES})x.error(li,'루틴에는 운동을 ${PLAN_EXERCISES}개까지 넣을 수 있어요.');
     else x.save(p,a==='out'?'뺐어요.':'다시 넣었어요.');},
-  edit:function(c,h){if(isRun(c.payload))return runEdit(c.payload,h);return c.payload.exercises.map(function(e,i){return '<fieldset><legend>'+h.esc(e.name)+'</legend>'+groups(e.sets).map(function(g,j){var k=i+'-'+j+'-',s=g.s,f=function(name,label,v,o){return h.input(k+name,label,v,{max:6,optional:o}).replace('type="text"','type="text" inputmode="decimal"');};
+  edit:function(c,h){if(isRun(c.payload))return runEdit(c.payload,h);return c.payload.exercises.map(function(e,i){return '<fieldset><legend>'+h.esc(e.name)+'</legend>'+groups(e.sets).map(function(g,j){var k=i+'-'+j+'-',s=g.s,f=function(name,label,v,o){return num(h,k+name,label,v,o);};
       return '<div class="nums">'+(cardio(e)?f('min','시간 (분)',Math.round(s.reps/60*10)/10)+(s.incline!=null?f('incline','경사 (%)',s.incline):'')+(s.speed!=null?f('speed','속도 (km/h)',s.speed):''):
         (free(e)?'':f('weight','무게 (kg)',s.weight==null?'':s.weight,true))+f('reps',e.load==='time'?'초':'횟수',s.reps)+f('sets','세트',g.n))+'</div>';}).join('')+
-      (cardio(e)?'':h.input(i+'-rest','쉬는 시간 (초)',e.rest,{max:3}).replace('type="text"','type="text" inputmode="numeric"'))+
+      (cardio(e)?'':num(h,i+'-rest','쉬는 시간 (초)',e.rest))+
       (e.rule?h.chips(i+'-rule',e.rule.set+'세트에서 '+e.rule.below+' 미만이면',[['on','남은 세트 줄이기']],'on'):'')+
       h.input(i+'-note','한마디',e.note,{optional:true,max:${PLAN_NOTE}})+'</fieldset>';}).join('');},
   read:function(v,c){if(isRun(c.payload))return runRead(v,c.payload);var out=copy(c.payload),bad=null;
