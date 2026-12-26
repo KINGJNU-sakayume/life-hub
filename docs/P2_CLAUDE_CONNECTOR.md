@@ -16,6 +16,8 @@ Claude ──MCP over HTTPS──> <origin>/mcp ──> D1 inbox (status: pendin
 | `propose_food_wish` | A place to visit or dish to try → pending `wish` candidate |
 | `get_proposal_status` | Status of any proposal this connector made (was `get_food_candidate_status`) |
 | `propose_memory`, `propose_region_visit` | 켜켜이 memories and visits; see [P3_KYEOKYEOI.md](P3_KYEOKYEOI.md) |
+| `propose_batch` | Up to 20 책장 and AniMan proposals in one call; see [P8_BATCH.md](P8_BATCH.md) |
+| `read_recap` | Recent records, read-only, with `recap:read`; see [P9_RECAP.md](P9_RECAP.md) |
 
 No tool can approve, confirm, edit, delete or list other candidates. Identical proposals are de-duplicated: the idempotency key is a hash of the candidate type and normalized payload.
 

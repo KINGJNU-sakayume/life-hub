@@ -172,7 +172,7 @@ key = 'mcp-' + hex(SHA-256(JSON.stringify([
 
 ### 3.1 노출
 
-- **Claude 연결에만** 보입니다(Q1). `toolsFor()`에서 `propose_board_memo`처럼 `source !== 'claude'`면 빼고, `callTool()`
+- **Claude 연결에만** 보입니다(Q1). `toolsFor()`에서 `source !== 'claude'`면 빼고, `callTool()`
   에서도 Claude가 아니면 `null`(알 수 없는 도구)을 돌려줍니다. 어댑터도 `source: claude`만 받습니다(1.1).
 - 이유: 환각되기 쉬운 필드(제목·저자·출판사·권)를 소유자가 바로잡는 곳이 Claude 카드입니다. Codex와 ChatGPT는 AGENTS.md상
   "제안 클라이언트"로 허용되지만, 카드 없이 책장으로 가면 책장 확인 화면에서 처음 보게 됩니다. 필요해지면 노출만 넓히면

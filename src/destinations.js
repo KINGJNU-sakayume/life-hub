@@ -51,7 +51,7 @@ import { toAnimanCandidate } from './adapters/animan.js';
 import { toDiaryrouletteCandidate } from './adapters/diaryroulette.js';
 import { toBoardCandidate } from './adapters/board.js';
 import { toDecisionCandidate } from './adapters/decision.js';
-import { toWorkoutCandidate } from './adapters/workout.js';
+import { toWorkoutCandidate, checkWorkoutEdit } from './adapters/workout.js';
 import { toStickerbookCandidate, checkStickerEdit } from './adapters/stickerbook.js';
 
 export const DESTINATIONS = Object.freeze([
@@ -158,7 +158,7 @@ export const DESTINATIONS = Object.freeze([
     id: 'workout', app: 'workout', role: 'workout', path: '/workout', scope: 'workout:inbox',
     redirectVar: 'HUB_WORKOUT_REDIRECT_URI', types: ['workout_plan', 'run_plan'], adapter: toWorkoutCandidate, label: 'workout',
     // An iPhone app (docs/P3_WORKOUT.md): plans are approved only in Claude cards; the app applies `approved` ones.
-    card: { approve: true }, cardOnly: true, boardTiles: false,
+    card: { approve: true }, cardOnly: true, boardTiles: false, checkEdit: checkWorkoutEdit,
     // The last 8 weeks of workouts and the routines, which Claude may read with its own scope (`workout:read`).
     sync: { scope: 'workout:sync' },
     grants: '최근 8주 <strong>운동 기록·메모·루틴 요약을 보관</strong>하고, Claude 대화 카드에서 <strong>승인한 운동 계획과 러닝 목표를 가져오고</strong>, 적용한 결과를 돌려보낼 수 있어요.',
@@ -182,8 +182,8 @@ export const DESTINATIONS = Object.freeze([
     // Life Board (docs/P7_BOARD.md): reads every app's tiles, keeps its layout, saves approved Claude memos.
     id: 'board', app: 'Life Board', role: 'board', path: '/board', scope: 'board:inbox',
     redirectVar: 'HUB_BOARD_REDIRECT_URI', localRedirectVar: 'HUB_BOARD_LOCAL_REDIRECT_URI', types: ['memo'], adapter: toBoardCandidate, label: 'board',
-    // Memos are approved only in Claude cards; the board saves `approved` memos into its document, then sends a receipt.
-    card: { approve: true },
+    // Memos are no longer proposed (the tool and its card were removed). The inbox stays so that the deployed board
+    // site, which still asks for this scope, can fetch memos the owner approved earlier and send their receipts.
     sync: { scope: 'board:sync', maxBytes: 65536, keep: 10 },
     boardClient: true,
     grants: '각 앱이 올린 <strong>보드 타일 목록</strong>과 승인을 기다리는 제안 <strong>개수</strong>를 읽고, 보드 <strong>배치</strong>를 보관하고, Claude 대화 카드에서 <strong>승인한 메모</strong>를 가져오고, 룰렛으로 뽑은 역을 역 도장깨기에 <strong>제안</strong>할 수 있어요. 제안은 역 도장깨기에서 승인하기 전까지 기록이 되지 않고, 보드는 앱의 기록을 바꾸지 못해요.',

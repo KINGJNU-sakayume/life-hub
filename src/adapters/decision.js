@@ -6,7 +6,7 @@
  * hash chain, so a proposal must carry exactly what the user said:
  * - `forecast`: a new forecast. `statement` (the claim), `resolve_by` (YYYY-MM-DD), `resolution_criteria` (how it
  *   will be judged), `probability` (the user's own percentage, 0–100, at most one decimal), `domain` (one of the
- *   app's nine), optional `resolution_source`, `rationale`, `counter_arguments`, `tags` and `note`.
+ *   app's eleven), optional `resolution_source`, `rationale`, `counter_arguments`, `tags` and `note`.
  * - `forecast_revision`: a new probability for an existing forecast. `forecast` names it by its statement as the
  *   user said it (no IDs from the assistant; Decision matches it against its open forecasts), `probability`,
  *   `reason` (required by the app for every change) and `date` (the day the user said it).
@@ -17,6 +17,10 @@ const SOURCES = new Set(['chatgpt', 'claude', 'codex', 'manual']);
 export const DECISION_DOMAINS = Object.freeze(['politics', 'economy', 'society', 'science_tech', 'sports', 'stocks', 'career', 'culture', 'health', 'personal', 'other']);
 /** Removed domains. Not offered any more, but older pending candidates may still carry them; the app maps climate to other and real_estate to economy. */
 export const DECISION_LEGACY_DOMAINS = Object.freeze(['climate', 'real_estate']);
+/** The app's names for its domains, in its order. */
+export const DECISION_DOMAIN_LABELS = Object.freeze({ politics: '정치', economy: '경제', society: '사회', science_tech: '과학기술', sports: '스포츠', stocks: '주식', career: '진로', culture: '문화', health: '건강', personal: '개인', other: '기타' });
+/** What the app turns a removed domain into. */
+export const DECISION_LEGACY_MAP = Object.freeze({ climate: 'other', real_estate: 'economy' });
 /** A percentage the user said: 0–100 with at most one decimal (the app stores 0–1). */
 export const validPercent = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 && Math.round(v * 10) === v * 10;
 

@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import { cardBody } from '../scripts/node-test/card.mjs';
 import { TestD1 } from '../scripts/node-test/d1.mjs';
 import { handleStickerbookRequest } from '../src/stickerbook/api.js';
 import { approveStickers, cleanStickers, STICKER_LIMIT } from '../src/stickerbook/store.js';
@@ -264,10 +265,9 @@ test('a proposal: requests, own names and artists come from the app; pictures an
 
 /** The card script in a stub page: what it draws for a card. */
 function draw(c, extra = {}) {
-  const window = {};
-  vm.runInNewContext(STICKERBOOK_CARD_HTML.split('<script>')[1].split('</script>')[0], { window });
+  const body = cardBody(STICKERBOOK_CARD_HTML);
   const h = { esc: (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (x) => `&#${x.charCodeAt(0)};`), mode: 'view', busy: false, can: true, thumbs: {}, ...extra };
-  return { view: window.LH_BODY.view(c, h), foot: window.LH_BODY.foot(c, h) };
+  return { view: body.view(c, h), foot: body.foot(c, h) };
 }
 test('the card: words as text, only JPEG data as pictures, and the texts of each state', () => {
   const items = [{ id: id(1), request: 'r', name: '<b>"주전자"</b>', note: 'a & <script>' }, { id: id(2), request: 'r', name: '', note: '둘' }, { id: id(3), request: 'r', name: '밤 버스', named: true, artist: '지어낸 밴드', note: '셋' }];
@@ -277,14 +277,17 @@ test('the card: words as text, only JPEG data as pictures, and the texts of each
   assert.equal(view.match(/<img/g).length, 1);
   assert.match(view, /class="none">이름 없음/);
   assert.match(foot, /3장 승인/);
-  assert.doesNotMatch(view + foot, /거절/);
+  assert.match(foot, /data-act="ask">전체 거절/);
+  assert.match(view, />수정<.*>빼기</);
   const removed = { ...c, payload: { items: items.map((i, k) => (k ? i : { ...i, removed: true })) } };
   assert.match(draw(removed).view, /다시 넣기/);
   assert.match(draw(removed).foot, /2장 승인/);
-  assert.match(draw({ ...c, payload: { items: items.map((i) => ({ ...i, removed: true })) } }).foot, /disabled/);
+  assert.match(draw({ ...c, payload: { items: items.map((i) => ({ ...i, removed: true })) } }).foot, /모두 뺐어요.*전체 거절/);
+  assert.doesNotMatch(draw({ ...c, payload: { items: items.map((i) => ({ ...i, removed: true })) } }).foot, /approve/);
+  assert.match(draw({ ...c, status: 'rejected' }).foot, /스티커는 계속 설명을 기다려요/);
   assert.match(draw({ ...removed, status: 'approved', left_out: 1 }).foot, /1장을 승인했어요\. 다음에 스티커북을 열면 들어가요\. 뺀 1장은 계속 기다려요\. 그사이 지웠거나 바뀐 1장은 빠졌어요\./);
   assert.match(draw({ ...c, status: 'approved', left_out: 0 }).foot, /3장을 승인했어요\. 다음에 스티커북을 열면 들어가요\.<\/p>/);
-  assert.doesNotMatch(draw(c, { can: false }).view, /고치기/);
+  assert.doesNotMatch(draw(c, { can: false }).view, /수정|빼기/);
 });
 
 test('a sticker that became another request after Claude read it is refused, so a description cannot land on another song', () => withDb(async (db) => {
@@ -322,7 +325,7 @@ test('the card keeps what the owner typed when storing an edit fails', async () 
   const document = { getElementById: () => root, querySelector: () => root, documentElement: html, body: html, addEventListener() {}, createElement: () => ({ setAttribute() {}, style: {} }), fonts: { ready: Promise.resolve() } };
   const sandbox = { window, document, parent: window.parent, addEventListener: window.addEventListener, setTimeout, clearTimeout, requestAnimationFrame: (f) => f(), ResizeObserver: class { observe() {} disconnect() {} }, matchMedia: () => ({ matches: false, addEventListener() {} }), navigator: {}, console };
   vm.createContext(sandbox);
-  for (const s of STICKERBOOK_CARD_HTML.matchAll(/<script>([\s\S]*?)<\/script>/g)) { vm.runInContext(s[1], sandbox); sandbox.LH_BODY = window.LH_BODY; }
+  for (const s of STICKERBOOK_CARD_HTML.matchAll(/<script>([\s\S]*?)<\/script>/g)) { vm.runInContext(s[1], sandbox); sandbox.LH_BODY = window.LH_BODY; sandbox.LH_LIST = window.LH_LIST; }
   const say = async (data) => { for (const f of listeners.message) f({ data, source: window.parent }); await new Promise((r) => setTimeout(r)); };
   const press = (act, k = '0') => { const b = { dataset: { act, k }, closest: (q) => (q === '.it' ? li : q === '[data-act]' ? b : null) }; for (const f of listeners['root:click']) f({ target: b }); };
   const card = { candidate_id: 'c', revision: 0, status: 'pending', approve: 'ok', label: '스티커 설명', app: '스티커북', payload: { items: [{ id: id(1), request: 'r', name: '컵', note: '컵이에요.' }] } };
@@ -335,3 +338,12 @@ test('the card keeps what the owner typed when storing an edit fails', async () 
   assert.match(root.innerHTML, /<textarea[^>]*>내가 고친 설명<\/textarea>/);
   assert.match(root.innerHTML, /내가 고친 이름/);
 });
+
+test('rejecting the whole card: every sticker keeps waiting and can be described again', () => withDb(async (db) => {
+  await put(db, 1); await put(db, 2);
+  const args = await card(db, [1, 2]);
+  const rejected = await callTool('card_reject', { candidate_id: args.id, ticket: args.ticket }, ctx(db));
+  assert.equal(rejected.structuredContent.card.status, 'rejected');
+  assert.equal(seen(await read(db)).length, 2);
+  assert.equal((await approved(db)).length, 0);
+}));

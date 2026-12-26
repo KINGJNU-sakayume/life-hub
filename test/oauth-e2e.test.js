@@ -143,7 +143,7 @@ test('full connect: wrong password, then approve, exchange, call a tool, refresh
     assert.ok(exchanged.body.access_token && exchanged.body.refresh_token);
 
     const listed = await (await mcp(env, exchanged.body.access_token, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).json();
-    assert.equal(listed.result.tools.length, 23);
+    assert.equal(listed.result.tools.length, 24);
 
     const proposed = await (await mcp(env, exchanged.body.access_token, { jsonrpc: '2.0', id: 2, method: 'tools/call',
       params: { name: 'propose_food_meal', arguments: { menu_name: 'Synthetic soup', eaten_on: '2026-11-01' } } })).json();
@@ -255,7 +255,7 @@ test('Codex OAuth + PKCE submits independently attributed pending proposals and 
 
 
 const CHATGPT_CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
-test('ChatGPT MCP OAuth has strict callbacks and can preview, edit and propose a reading record', async () => {
+test('ChatGPT MCP OAuth has strict callbacks , no UI, and can propose a reading record', async () => {
   const env = makeEnv();
   try {
     const blocked = [
@@ -292,23 +292,14 @@ test('ChatGPT MCP OAuth has strict callbacks and can preview, edit and propose a
     const invoke = async (method, params, id=1) =>
       (await (await mcp(env, tokens.body.access_token, { jsonrpc:'2.0', id, method, params })).json()).result;
     const tools = await invoke('tools/list');
-    assert.equal(tools.tools.find((t) => t.name === 'preview_reading_record')._meta.ui.resourceUri,
-      'ui://life-hub/reading-preview.html');
-    const resources = await invoke('resources/list');
-    assert.equal(resources.resources[0].mimeType, 'text/html;profile=mcp-app');
-    const ui = await invoke('resources/read', { uri:'ui://life-hub/reading-preview.html' });
-    assert.match(ui.contents[0].text, /Life Hub/);
-    assert.match(ui.contents[0].text, /propose_reading_record/);
+    assert.ok(!tools.tools.some((t) => t.name === 'preview_reading_record'), 'the preview was removed');
+    assert.ok(tools.tools.some((t) => t.name === 'propose_reading_record'));
+    assert.equal(await invoke('resources/list'), undefined, 'ChatGPT gets no UI resources');
+    const init = await invoke('initialize', { protocolVersion: '2025-06-18' });
+    assert.deepEqual(init.capabilities, { tools: { listChanged: false } });
 
-    const draft = { title:'가상의 책 A', state:'reading', current_page:115, date:'2026-11-02' };
-    const preview = await invoke('tools/call', { name:'preview_reading_record', arguments:draft }, 2);
-    assert.equal(preview.structuredContent.status, 'preview');
-    assert.deepEqual(preview.structuredContent.draft, draft);
-    assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM inbox').bind().first()).n, 0);
-
-    // UI calls the same writing tool after the user reviews/edits; no direct destination write.
-    const edited = { ...draft, current_page:119 };
-    const proposal = await invoke('tools/call', { name:'propose_reading_record', arguments:edited }, 3);
+    const draft = { title:'가상의 책 A', state:'reading', current_page:119, date:'2026-11-02' };
+    const proposal = await invoke('tools/call', { name:'propose_reading_record', arguments:draft }, 3);
     assert.equal(proposal.structuredContent.status, 'pending', JSON.stringify(proposal));
     const row = await env.DB.prepare('SELECT source, destination, status, envelope_json FROM inbox').bind().first();
     assert.equal(row.source, 'chatgpt');
@@ -401,6 +392,15 @@ test('hub:approve is granted only to Claude, only when the owner ticks it with t
     assert.equal((await (await mcp(env, reader.tokens.access_token, look)).json()).result.isError, true);
     const viewer = await connect(claude, CALLBACK, { optional_scope: 'stickerbook:read' });
     assert.match((await (await mcp(env, viewer.tokens.access_token, look)).json()).result.content[0].text, /No sticker is waiting/);
+
+    // And reading the recent records of every app.
+    assert.match(plain.page.html, /name="optional_scope" value="recap:read"/);
+    assert.match(plain.page.html, /최근 기록 모아 보기/);
+    const recap = { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'read_recap', arguments: {} } };
+    assert.equal((await (await mcp(env, viewer.tokens.access_token, recap)).json()).result.isError, true);
+    const recapper = await connect(claude, CALLBACK, { optional_scope: 'recap:read' });
+    assert.equal(recapper.tokens.scope, 'hub:propose recap:read');
+    assert.equal((await (await mcp(env, recapper.tokens.access_token, recap)).json()).result.structuredContent.recap.period.days, 7);
 
     const { client_id: codex } = await (await register(env, [CODEX_CALLBACK], 'Codex CLI')).json();
     const codexGrant = await connect(codex, CODEX_CALLBACK, { optional_scope: 'hub:approve' });

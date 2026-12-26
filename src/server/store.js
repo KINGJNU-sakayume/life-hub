@@ -34,6 +34,42 @@ export function record(row) {
 export function finalEnvelope(rec) {
   return rec.final_payload ? { ...rec.candidate, payload: rec.final_payload } : rec.candidate;
 }
+const insertRow = (db, ownerId, id, candidate, meaning, at) => db.prepare(`INSERT INTO inbox
+      (id,owner_id,destination,source,idempotency_key,meaning,envelope_json,status,received_at)
+      VALUES (?,?,?,?,?,?,?,'pending',?)
+      ON CONFLICT(owner_id,destination,source,idempotency_key) DO NOTHING`)
+  .bind(id, ownerId, candidate.destination, candidate.source, candidate.idempotency_key, meaning, JSON.stringify(candidate), at);
+/** A legacy row's meaning names its stored destination; compare like with like. */
+const sameMeaning = (row, candidate) => row.meaning === candidateMeaning({ ...candidate, destination: row.destination });
+
+/**
+ * insertCandidate for many envelopes with two D1 calls whatever their number (the free plan allows 50 queries per request, and a
+ * batch counts once). Answers in order: `{ ...record, duplicate, conflict }`, `conflict` when the key is taken by a proposal that
+ * says something else. Every envelope must have passed its adapter (`checkCandidate`): one bad row would undo all of them.
+ */
+export async function insertCandidates(db, ownerId, envelopes, at) {
+  if (!envelopes.length) return [];
+  const candidates = envelopes.map(withCurrentDestination);
+  const select = (c) => selectByKey(db, ownerId, c.destination, c.source, c.idempotency_key);
+  const before = await db.batch(candidates.map(select));
+  const ids = candidates.map(() => crypto.randomUUID());
+  const fresh = candidates.map((c, i) => [c, ids[i]]).filter((_, i) => !before[i].results.length);
+  const after = await db.batch([
+    ...fresh.map(([c, id]) => insertRow(db, ownerId, id, c, candidateMeaning(c), at)), ...candidates.map(select),
+  ]);
+  return candidates.map((c, i) => {
+    const row = after[fresh.length + i].results[0];
+    if (!row) throw new Error('Inbox read after insert failed');
+    return { ...record(row), duplicate: row.id !== ids[i], conflict: !sameMeaning(row, c) };
+  });
+}
+/** Throws when the destination would not take this envelope. */
+export function checkCandidate(untrusted) {
+  const candidate = withCurrentDestination(untrusted);
+  candidateMeaning(candidate);
+  toDestinationCandidate(candidate);
+}
+
 export async function insertCandidate(db, ownerId, untrusted, at) {
   const candidate = withCurrentDestination(untrusted);
   const meaning = candidateMeaning(candidate);
@@ -44,17 +80,11 @@ export async function insertCandidate(db, ownerId, untrusted, at) {
   let changes = 0;
   if (!existing) {
     const id = crypto.randomUUID();
-    changes = (await db.prepare(`INSERT INTO inbox
-      (id,owner_id,destination,source,idempotency_key,meaning,envelope_json,status,received_at)
-      VALUES (?,?,?,?,?,?,?,'pending',?)
-      ON CONFLICT(owner_id,destination,source,idempotency_key) DO NOTHING`)
-      .bind(id, ownerId, candidate.destination, candidate.source,
-        candidate.idempotency_key, meaning, JSON.stringify(candidate), at).run()).meta.changes;
+    changes = (await insertRow(db, ownerId, id, candidate, meaning, at).run()).meta.changes;
   }
   const row = existing ?? await rowByKey(db, ownerId, candidate.destination, candidate.source, candidate.idempotency_key);
   if (!row) throw new Error('Inbox read after insert failed');
-  // A legacy row's meaning names its stored destination; compare like with like.
-  if (row.meaning !== candidateMeaning({ ...candidate, destination: row.destination })) throw new StoreFailure(409, 'Conflicting idempotency key');
+  if (!sameMeaning(row, candidate)) throw new StoreFailure(409, 'Conflicting idempotency key');
   return { ...record(row), duplicate: changes === 0 };
 }
 export async function listCandidates(db, ownerId, status, limit) {
@@ -103,12 +133,13 @@ export async function findCandidateByKey(db, ownerId, destination, source, key) 
 }
 
 /** Look up by the destination-visible key (source + idempotency key), owner-scoped. */
-async function rowByKey(db, ownerId, destination, source, key) {
+const rowByKey = (db, ownerId, destination, source, key) => selectByKey(db, ownerId, destination, source, key).first();
+function selectByKey(db, ownerId, destination, source, key) {
   const names = storedNames(destination);
   // The current name wins if a row exists under both (a legacy row written after the rename migration).
   return db.prepare(`SELECT * FROM inbox WHERE owner_id=? AND destination IN (${placeholders(names)}) AND source=? AND idempotency_key=?
     ORDER BY destination=? DESC LIMIT 1`)
-    .bind(ownerId, ...names, source, key, names[0]).first();
+    .bind(ownerId, ...names, source, key, names[0]);
 }
 
 /**
@@ -160,19 +191,30 @@ export const TICKET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
  * card UI (tool result _meta), never into model-visible content.
  */
 export async function issueCardTicket(db, ownerId, candidateId, now) {
+  return (await issueCardTickets(db, ownerId, [candidateId], now))[0];
+}
+/** One ticket per candidate, in one D1 call. */
+export async function issueCardTickets(db, ownerId, candidateIds, now) {
+  if (!candidateIds.length) return [];
+  const made = await Promise.all(candidateIds.map((id) => newTicket(db, ownerId, id, now)));
+  await db.batch(made.map((m) => m.insert));
+  return made.map(({ ticket, expires_at }) => ({ ticket, expires_at }));
+}
+async function newTicket(db, ownerId, candidateId, now) {
   const ticket = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
   const created = new Date(now);
   const expires = new Date(now + TICKET_DAYS * 86400000);
-  await db.prepare(`INSERT INTO card_tickets (ticket_hash,owner_id,candidate_id,created_at,expires_at) VALUES (?,?,?,?,?)`)
-    .bind(await sha256(ticket), ownerId, candidateId, created.toISOString(), expires.toISOString()).run();
-  return { ticket, expires_at: expires.toISOString() };
+  const insert = db.prepare(`INSERT INTO card_tickets (ticket_hash,owner_id,candidate_id,created_at,expires_at) VALUES (?,?,?,?,?)`)
+    .bind(await sha256(ticket), ownerId, candidateId, created.toISOString(), expires.toISOString());
+  return { ticket, expires_at: expires.toISOString(), insert };
 }
 
 /** The ticket row for this owner + candidate, or a 403. Expired tickets never match. */
+const selectTicket = async (db, ownerId, candidateId, ticket, at) => db.prepare(`SELECT * FROM card_tickets WHERE ticket_hash=? AND owner_id=? AND candidate_id=? AND expires_at>?`)
+  .bind(await sha256(ticket), ownerId, candidateId, at);
 export async function cardTicketFor(db, ownerId, candidateId, ticket, at) {
   if (typeof ticket !== 'string' || !TICKET_PATTERN.test(ticket)) throw new StoreFailure(403, 'Card ticket is invalid or expired');
-  const row = await db.prepare(`SELECT * FROM card_tickets WHERE ticket_hash=? AND owner_id=? AND candidate_id=? AND expires_at>?`)
-    .bind(await sha256(ticket), ownerId, candidateId, at).first();
+  const row = await (await selectTicket(db, ownerId, candidateId, ticket, at)).first();
   if (!row) throw new StoreFailure(403, 'Card ticket is invalid or expired');
   return row;
 }
@@ -200,6 +242,19 @@ function checkedPayload(rec, payload) {
 export async function readCardCandidate(db, ownerId, id, ticket, at) {
   await cardTicketFor(db, ownerId, id, ticket, at);
   return ownRecord(db, ownerId, id);
+}
+
+/** readCardCandidate for many `{ candidate_id, ticket }`, in one D1 call: in order, the record, or null without a valid ticket for exactly it. */
+export async function readCardCandidates(db, ownerId, items, at) {
+  const ok = items.map((i) => typeof i.ticket === 'string' && TICKET_PATTERN.test(i.ticket));
+  const asked = items.filter((_, i) => ok[i]);
+  if (!asked.length) return items.map(() => null);
+  const found = await db.batch([
+    ...await Promise.all(asked.map((i) => selectTicket(db, ownerId, i.candidate_id, i.ticket, at))),
+    ...asked.map((i) => db.prepare('SELECT * FROM inbox WHERE owner_id=? AND id=?').bind(ownerId, i.candidate_id)),
+  ]);
+  const records = asked.map((_, i) => (found[i].results.length && found[asked.length + i].results.length ? record(found[asked.length + i].results[0]) : null));
+  return items.map((_, i) => (ok[i] ? records.shift() : null));
 }
 
 /** Save the owner's edit of a pending candidate. `revision` must be current (optimistic lock). */

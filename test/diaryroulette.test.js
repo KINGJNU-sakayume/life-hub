@@ -159,3 +159,16 @@ test('inbox API: the app reads open missions, sends a receipt, and shares both r
     assert.equal(receipt.body.candidate.status, 'confirmed');
   } finally { db.close(); }
 });
+
+test('the card and the Hub close the diary day at the same moment: 02:00 KST', async () => {
+  const { DIARY_DAY_OFFSET_MS, KST_OFFSET_HOURS, DAY_CLOSE_HOUR } = await import('../src/adapters/diaryroulette.js');
+  const { DIARYROULETTE_CARD_HTML } = await import('../src/mcp/cards/diaryroulette.js');
+  assert.deepEqual([KST_OFFSET_HOURS, DAY_CLOSE_HOUR, DIARY_DAY_OFFSET_MS], [9, 2, 7 * 3600_000]);
+  const today = DIARYROULETTE_CARD_HTML.match(/function today\(\)\{[^}]*\}/)[0];
+  for (const [at, day] of [['2026-11-02T01:59:59+09:00', '2026-11-01'], ['2026-11-02T02:00:00+09:00', '2026-11-02'], ['2026-11-02T23:59:59+09:00', '2026-11-02']]) {
+    const now = Date.parse(at);
+    assert.equal(diaryDate(now), day, at);
+    class At extends Date { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } }
+    assert.equal(new Function('Date', today + 'return today();')(At), day, 'card ' + at);
+  }
+});

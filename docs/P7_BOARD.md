@@ -6,6 +6,7 @@
 > B4 (Claude memos: Life Board becomes a registry destination with inbox type `memo`, tool `propose_board_memo`,
 > card approval) is merged (PR #46, board PR #5) and deployed. B5 (roulette proposals, migration `0011`, source
 > `board`, scope `board:propose`) is merged (PR #47, board PR #7) and deployed with the migration (2026-11-05).
+> The memo tool and card of B4 were removed on 2026-12-26 (section 7).
 > App side (checked 2026-11-08): all nine apps upload their tile manifests: sub (2026-11-06); potcast, AniMan,
 > letterbookxd and elosorter (2026-11-07); food, kyeokyeoi, achievement and diaryroulette (2026-11-08). Do not describe anything as
 > deployed beyond this line and do not fake an API for it (AGENTS.md, "Before any remote synchronization…"). Each stage below
@@ -24,7 +25,7 @@ station roulette send its result as a **proposal**.
 
 Non-goals: the Hub understanding app data (it stores each app's manifest as published), the board writing any
 app's records, several owners, sharing the board, real-time push, history of manifests (latest only), chunked
-record storage (P8).
+record storage (P10).
 
 ## 2. Decisions already made (owner, 2026-11-04)
 
@@ -37,7 +38,7 @@ record storage (P8).
 6. The roulette result is a proposal into the existing inbox flow (same as `propose_station_draw`), never a record.
 7. The layout (which tile, where, what size) syncs across devices through the Hub.
 8. Like device sync since PR #42, the new app scope is **granted with the inbox by default**.
-9. Chunked record storage is P8.
+9. Chunked record storage is P10.
 
 ## 3. Shape of the solution
 
@@ -46,7 +47,7 @@ record storage (P8).
 | App → Hub manifest upload | each app's existing resource (`/animan`, `/sub`, …) and token | scope `<app>:board`, `PUT/GET/DELETE <app path>/v1/board`, table `board_manifests` |
 | Board → Hub reads | — | destination `board` (resource `/board`), scope `board:read`, `GET /board/v1/tiles` |
 | Board layout across devices | P6 sync API unchanged (`/board/v1/sync`, If-Match versions) | sync scope `board:sync`, shape check for the board document |
-| Claude memos | the inbox, MCP proposal tools, conversation cards, receipts | candidate type `memo` for destination `board`, tool `propose_board_memo` |
+| Claude memos | the inbox, MCP proposal tools, conversation cards, receipts | candidate type `memo` for destination `board` (tool and card removed 2026-12-26, section 7) |
 | Roulette proposals | the inbox and the `sub` adapter (`station_draw`) | scope `board:propose`, `POST /board/v1/proposals`, inbox source `board` |
 
 So the board is "just another destination": it has an **inbox** (memos addressed to it), a **sync document**
@@ -88,7 +89,7 @@ storage and identity, without copying the whole tile schema (owner decision, 202
   `image.aladin.co.kr`); the viewer's browser loads them from there and the Hub never stores an image. Any string
   starting with `data:` anywhere in the body is refused (`400`), so a manifest is text of a few to a few tens of KiB.
   An image that exists only inside an app's browser storage (no public address) cannot appear on the board; its tile
-  shows a letter instead. Hosting such images is out of scope (P8 or later).
+  shows a letter instead. Hosting such images is out of scope (P10 or later).
 - `version === 1`; `app` equals the path's destination; `generated_at` is an ISO instant not more than 5 minutes in
   the future; `tiles` is an array of at most 24 objects, each with an `id` matching `^[a-z0-9][a-z0-9-]{0,31}$`
   (unique) and a `tone` in `sleeve hero strip plate map type`.
@@ -182,6 +183,11 @@ owner hides its tiles with the board's edit mode (`−`), which only changes the
 and no extra write scope (owner decision, 2026-11-05); the app's own `DELETE` remains the only way to remove the data.
 
 ## 7. Claude memos
+
+> **Removed from Claude on 2026-12-26:** the tool `propose_board_memo` and its card. The type `memo`, its adapter, `board:inbox` and the
+> approved list stay, because the deployed board still asks for that scope and still receives memos approved before.
+> Memos that were pending can no longer be decided, so the board's waiting count leaves them out; nothing rejected them. Removing the
+> rest starts in the board repository. What follows describes the original design.
 
 - Claude proposes with a new MCP tool `propose_board_memo { text, idempotency_key }` under the existing
   `hub:propose` scope (one scope for every conversational proposal tool, so no reconnect). `text` is 1–160

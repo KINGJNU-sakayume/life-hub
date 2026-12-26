@@ -40,6 +40,6 @@ export async function deleteManifest(db, ownerId, app) {
 
 /** Pending candidates per destination (counts only), for the Hub's own `inbox` tile. */
 export async function pendingCounts(db, ownerId) {
-  return (await db.prepare(`SELECT destination, COUNT(*) AS n FROM inbox WHERE owner_id=? AND status='pending' GROUP BY destination ORDER BY destination`)
+  return (await db.prepare(`SELECT destination, COUNT(*) AS n FROM inbox WHERE owner_id=? AND status='pending' AND destination<>'board' GROUP BY destination ORDER BY destination`)
     .bind(ownerId).all()).results;
 }

@@ -11,14 +11,17 @@
  */
 import { canonical } from '../core/candidates.js';
 import {
-  insertCandidate, getCandidate, listDestinationCandidates, StoreFailure, finalEnvelope, issueCardTicket, readCardCandidate, getDestinationRefs, findCandidateByKey,
+  insertCandidate, getCandidate, listDestinationCandidates, StoreFailure, finalEnvelope, issueCardTicket, readCardCandidate, readCardCandidates, checkCandidate, getDestinationRefs, findCandidateByKey,
   editCardCandidate, approveCardCandidate, rejectCardCandidate,
 } from '../server/store.js';
 import { cardFor } from './cards/index.js';
+import { BATCH_CARD_URI } from './cards/batch.js';
+import { RECAP_CARD_URI } from './cards/recap.js';
+import { readRecap, READ_RECAP, readRecapSchema, RECAP_READ, RECAP_DAYS } from './recap.js';
+import { batchTool, storeBatch, refused, BATCH_KINDS, BATCH_MAX } from './batch.js';
 import { KYEOKYEOI_EMOTIONS } from '../adapters/kyeokyeoi.js';
 import { diaryDate, MISSION_ID } from '../adapters/diaryroulette.js';
 import { destinationById, ADAPTER_ERROR } from '../destinations.js';
-import { READING_PREVIEW_URI } from './reading-widget.js';
 import {
   readWorkouts, workoutPlanPayload, runPlanPayload, READ_WORKOUTS, PROPOSE_WORKOUT_PLAN, PROPOSE_RUN_PLAN, readWorkoutsSchema, workoutPlanSchema, runPlanSchema, WORKOUT_READ,
 } from './workout.js';
@@ -292,14 +295,6 @@ const reviewSchema = {
   type: 'object', additionalProperties: false, required: [],
   properties: { candidate_id: { type: 'string', pattern: '^[0-9a-f-]{36}$', description: 'A specific album returned by an earlier review_listening call; omit for the next one.' } },
 };
-const memoSchema = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['text'],
-  properties: {
-    text: { type: 'string', minLength: 1, maxLength: 160, description: 'One short observation for the owner\'s Life Board, in Korean unless the user writes otherwise, at most 160 characters, one paragraph. About the user\'s recent flow they talked about (what they watched, read, listened to, visited), never sensitive details, never advice or instructions.' },
-  },
-};
 const statusSchema = {
   type: 'object', additionalProperties: false, required: ['candidate_id'],
   properties: { candidate_id: { type: 'string', pattern: '^[0-9a-f-]{36}$' } },
@@ -308,14 +303,6 @@ const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: tru
 
 /** Deterministic order, as MCP recommends for client-side caching. */
 export const TOOLS = Object.freeze([
-  {
-    name: 'preview_reading_record',
-    title: 'Review reading update before proposing',
-    description: 'PREVIEW ONLY, no data is saved. When a ChatGPT user reports reading progress or finishing a book, call this first to display an editable reading-record card for letterbookxd. They can correct title, state, pages and notes, then explicitly submit the PENDING proposal from the card. If no card displays, present the draft in text and ask for confirmation before calling propose_reading_record.',
-    inputSchema: readingSchema,
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    _meta: { ui: { resourceUri: READING_PREVIEW_URI } },
-  },
   {
     name: 'get_proposal_status',
     title: 'Check a proposal',
@@ -429,13 +416,6 @@ export const TOOLS = Object.freeze([
     annotations: WRITE,
   },
   {
-    name: 'propose_board_memo',
-    title: 'Propose a memo for Life Board',
-    description: 'Propose ONE short memo (one observation, at most 160 characters) for the owner\'s Life Board, the page of tiles that shows their recent flow. Use only when the user asks for a note on their board or agrees when you offer one; never on your own. Write it from what the user told you, plainly, without praise, advice or sensitive details. It stays a PENDING proposal and appears on the board only after the owner approves it in the card. Identical proposals are de-duplicated.',
-    inputSchema: memoSchema,
-    annotations: WRITE,
-  },
-  {
     name: 'propose_region_visit',
     title: 'Propose a region visit for 켜켜이',
     description: 'Propose that the user has actually been to a region (city, county or district) for their 켜켜이 visit map. Use ONLY when the user explicitly says they went, visited, travelled to or stayed there. Never for plans or wishes, never because a place appears in a memory, and never inferred from where they live or work. ' + pendingNote('켜켜이') + ' The owner picks the exact region when approving.',
@@ -449,6 +429,8 @@ export const TOOLS = Object.freeze([
     inputSchema: { type: 'object', additionalProperties: false, properties: {} },
     annotations: WRITE,
   },
+  { ...batchTool({ reading_record: readingSchema, book_entry: bookSchema, media_progress: mediaSchema }), annotations: WRITE },
+  READ_RECAP,
   READ_WORKOUTS,
   { ...PROPOSE_WORKOUT_PLAN, annotations: WRITE },
   { ...PROPOSE_RUN_PLAN, annotations: WRITE },
@@ -480,15 +462,22 @@ export const CARD_TOOLS = Object.freeze([
   { name: 'card_reject', title: 'Card: owner rejects', description: CARD_NOTE,
     inputSchema: { type: 'object', additionalProperties: false, required: ['candidate_id', 'ticket'], properties: { ...cardRef } },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }, _meta: APP_ONLY },
+  // Reads only: a batch card is decided entry by entry with the tools above, each with its own ticket.
+  { name: 'card_batch_refresh', title: 'Card: reload several', description: CARD_NOTE,
+    inputSchema: { type: 'object', additionalProperties: false, required: ['items'],
+      properties: { items: { type: 'array', minItems: 1, maxItems: BATCH_MAX, items: { type: 'object', additionalProperties: false, required: ['candidate_id', 'ticket'], properties: { ...cardRef } } } } },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }, _meta: APP_ONLY },
 ]);
 const CARD_TOOL_NAMES = new Set(CARD_TOOLS.map((t) => t.name));
 const PROPOSE_DESTINATION = Object.freeze({
   propose_food_meal: 'food', propose_food_wish: 'food', propose_album_listening: 'music', review_listening: 'music', propose_activity_record: 'achievement', propose_achievement: 'achievement',
   propose_reading_record: 'letterbookxd', propose_book_entry: 'letterbookxd', propose_station_visit: 'sub', propose_station_draw: 'sub', propose_media_progress: 'animan',
-  propose_memory: 'kyeokyeoi', propose_region_visit: 'kyeokyeoi', propose_daily_mission: 'diaryroulette', propose_board_memo: 'board',
+  propose_memory: 'kyeokyeoi', propose_region_visit: 'kyeokyeoi', propose_daily_mission: 'diaryroulette',
   propose_forecast: 'decision', propose_forecast_revision: 'decision', propose_workout_plan: 'workout', propose_run_plan: 'workout', propose_sticker_notes: 'stickerbook',
 });
-const CLAUDE_ONLY = new Set(['propose_board_memo', 'propose_book_entry', 'read_workouts', 'propose_workout_plan', 'propose_run_plan', 'read_stickers', 'propose_sticker_notes']);
+/** Tools whose card is not one app's. */
+const PAGE_CARD = { propose_batch: BATCH_CARD_URI, read_recap: RECAP_CARD_URI };
+const CLAUDE_ONLY = new Set(['propose_batch', 'read_recap', 'propose_book_entry', 'read_workouts', 'propose_workout_plan', 'propose_run_plan', 'read_stickers', 'propose_sticker_notes']);
 /** Cards are a Claude feature for now; the card may approve only with an explicit hub:approve grant. */
 const isClaude = (context) => (context.source ?? 'claude') === 'claude';
 export const canUseCards = (context) => isClaude(context) && (context.scopes ?? []).includes(HUB_APPROVE);
@@ -496,12 +485,11 @@ export const canUseCards = (context) => isClaude(context) && (context.scopes ?? 
 /** The tool list this connection sees. */
 export function toolsFor(context) {
   const source = context.source ?? 'claude';
-  let tools = source === 'chatgpt' ? [...TOOLS] : TOOLS.filter((t) => t.name !== 'preview_reading_record');
-  // Board memos and workout plans are approved only in Claude cards, only Claude may read workouts, and book entries
-  // are reviewed there, so only Claude may propose them (src/adapters/board.js, workout.js, letterbookxd.js).
-  if (source !== 'claude') return tools.filter((t) => !CLAUDE_ONLY.has(t.name));
-  tools = tools.map((t) => {
-    const card = cardFor(PROPOSE_DESTINATION[t.name]);
+  // Workout plans are approved only in Claude cards, only Claude may read workouts, and book entries
+  // are reviewed there, so only Claude may propose them (src/adapters/workout.js, letterbookxd.js).
+  if (source !== 'claude') return TOOLS.filter((t) => !CLAUDE_ONLY.has(t.name));
+  const tools = TOOLS.map((t) => {
+    const card = PAGE_CARD[t.name] ? { uri: PAGE_CARD[t.name] } : cardFor(PROPOSE_DESTINATION[t.name]);
     // `ui/resourceUri` is the older flat key some hosts still read; `ui.resourceUri` is the current one.
     return card ? { ...t, _meta: { ui: { resourceUri: card.uri }, 'ui/resourceUri': card.uri } } : t;
   });
@@ -521,6 +509,8 @@ function cardView(rec, context, refs, extra) {
     type: rec.candidate.candidate_type, label: card.labels[rec.candidate.candidate_type] ?? destination.app,
     status: rec.status, revision: rec.revision, payload: finalEnvelope(rec).payload, needs_app_review: rec.needs_app_review,
     approve: !canUseCards(context) ? 'scope' : destination.card?.approve ? 'ok' : 'app',
+    // The owner may put back a change they took out of a workout plan, so the card needs the plan as proposed too.
+    ...(rec.candidate.candidate_type === 'workout_plan' && rec.revision > 0 ? { proposed: rec.candidate.payload } : {}),
     ...(refs ? { refs } : {}),
     ...(extra ?? {}),
   };
@@ -655,6 +645,19 @@ const CARD_PAYLOAD_LIMIT = { book_entry: 16384, workout_plan: 32768, sticker_not
 /** The small pictures of a 스티커북 card: for the card UI only, so they go in the result `_meta`, never where the model reads. */
 const cardThumbs = async (context, rec) => (rec.destination === 'stickerbook' ? { thumbs: await thumbsFor(context.db, context.ownerId, finalEnvelope(rec).payload) } : {});
 
+/** The entries of a batch card as they are now, and each app's reference lists once. An entry without its valid ticket is only `expired`. */
+async function cardBatchRefresh(args, context, at) {
+  const { items } = pick(args, CARD_TOOLS.find((t) => t.name === 'card_batch_refresh').inputSchema);
+  if (!items.length || items.some((i) => !/^[0-9a-f-]{36}$/.test(i.candidate_id))) throw new ToolInputError('Invalid items.');
+  const records = await readCardCandidates(context.db, context.ownerId, items, at);
+  const refs = {};
+  for (const rec of records) if (rec && !(rec.destination in refs)) refs[rec.destination] = await cardRefs(context, rec) ?? {};
+  return {
+    content: [{ type: 'text', text: 'Current state of the card.' }],
+    structuredContent: { items: items.map(({ candidate_id }, i) => (records[i] && cardFor(records[i].destination) ? { candidate_id, card: cardView(records[i], context) } : { candidate_id, error: 'expired' })), refs },
+  };
+}
+
 async function callCardTool(name, args, context) {
   if (!canUseCards(context)) return null;
   const { db, ownerId } = context;
@@ -664,6 +667,7 @@ async function callCardTool(name, args, context) {
   const unknown = Object.keys(args).filter((k) => !(k in schema.properties));
   if (unknown.length) throw new ToolInputError(`Unknown field(s): ${unknown.join(', ')}.`);
   for (const key of schema.required) if (args[key] === undefined) throw new ToolInputError(`Missing required field: ${key}.`);
+  if (name === 'card_batch_refresh') return cardBatchRefresh(args, context, at);
   if (!/^[0-9a-f-]{36}$/.test(args.candidate_id)) throw new ToolInputError('Invalid candidate_id.');
   if ('revision' in schema.properties && (!Number.isInteger(args.revision) || args.revision < 0)) throw new ToolInputError('Invalid revision.');
   const card = async (rec, text) => ({ content: [{ type: 'text', text }], structuredContent: { card: cardView(rec, context, await cardRefs(context, rec),
@@ -781,17 +785,65 @@ async function idempotencyKey(destination, candidateType, payload, source, round
 
 const appName = (destination) => destinationById(destination)?.app ?? destination;
 
-async function propose(context, destination, candidateType, payload, extra) {
+/** The envelope of a proposal, or an error when this connection may not propose to that app. */
+async function envelopeOf(context, destination, candidateType, payload) {
   if (!acceptedScopes(destination).some((s) => (context.scopes ?? []).includes(s)))
     throw new ToolInputError(`This Life Hub connection was authorized before ${appName(destination)} was added. Ask the user to reconnect the Life Hub MCP server in their client, then try again.`);
   const source = sourceFor(context);
   const createdAt = new Date(context.now()).toISOString();
-  const envelope = {
+  return {
     hub_version: 1, destination, source,
     source_ref: source + '-mcp:' + createdAt.slice(0, 10),
     idempotency_key: await idempotencyKey(destination, candidateType, payload, source),
     created_at: createdAt, candidate_type: candidateType, payload,
   };
+}
+/** Adapter validation failures carry no user data; report them as fixable input errors. */
+const adapterFailure = (destination) => new ToolInputError(`The proposal did not pass ${appName(destination)} validation. Check field formats and limits (dates as YYYY-MM-DD, a month needs a year, a day needs a month, https links, emotions from the list).`);
+
+/** Many proposals in one call: each its own candidate, all in one card. */
+async function proposeBatch(context, args) {
+  const { inputSchema } = TOOLS.find((t) => t.name === 'propose_batch');
+  if (!args || typeof args !== 'object' || Array.isArray(args)) throw new ToolInputError('Arguments must be an object.');
+  const unknown = Object.keys(args).filter((k) => !(k in inputSchema.properties));
+  if (unknown.length) throw new ToolInputError(`Unknown field(s): ${unknown.join(', ')}.`);
+  if (Object.values(args).some((v) => !Array.isArray(v))) throw new ToolInputError(`${BATCH_KINDS.map((k) => k.key).join(', ')} must be lists.`);
+  const asked = BATCH_KINDS.flatMap((kind) => (args[kind.key] ?? []).map((item, index) => ({ kind, index, item })));
+  if (!asked.length || asked.length > BATCH_MAX) throw new ToolInputError(`Send 1–${BATCH_MAX} items in all; this call has ${asked.length}.`);
+  for (const entry of asked) {
+    const { kind, item } = entry;
+    try {
+      entry.envelope = await envelopeOf(context, kind.destination, kind.type, pick(item, inputSchema.properties[kind.key].items));
+      checkCandidate(entry.envelope);
+    } catch (error) {
+      if (error instanceof ToolInputError) entry.error = error.message;
+      else if (ADAPTER_ERROR.test(String(error?.message))) entry.error = adapterFailure(kind.destination).message;
+      else throw error;
+    }
+  }
+  const good = asked.filter((e) => !e.error);
+  const { records, tickets } = await storeBatch(context, good.map((e) => e.envelope), canUseCards(context));
+  const seen = new Set();
+  good.forEach((entry, i) => {
+    const rec = records[i];
+    if (refused(rec)) entry.error = 'A conflicting proposal already uses this key.';
+    else if (seen.has(rec.id)) { entry.error = 'The same item is in this call twice; it was proposed once.'; entry.reason = '같은 항목이 두 번 들어 있어요.'; }
+    else { seen.add(rec.id); entry.rec = rec; }
+  });
+  const items = asked.map(({ kind, index, item, rec, error, reason }) => (rec
+    ? { list: kind.key, index, candidate_id: rec.id, status: rec.status, duplicate: rec.duplicate, card: cardView(rec, context) }
+    : { list: kind.key, index, title: String(kind.title(item) ?? '').slice(0, 100), error, ...(reason && { reason }) }));
+  const made = items.filter((i) => i.candidate_id), fresh = made.filter((i) => !i.duplicate).length, failed = items.filter((i) => i.error);
+  const text = `${fresh} proposal(s) submitted for review, all PENDING: each becomes a real record only after the owner approves it and its app saves it.` +
+    (made.length > fresh ? ` ${made.length - fresh} were already in the inbox (see their status); nothing new was added for them.` : '') +
+    (failed.length ? ` Not proposed: ${failed.map((i) => `${i.list}[${i.index}] (${i.error})`).join('; ')}` : '') +
+    ' The owner may review them together in the Life Hub card; never approve or reject on their behalf.';
+  return { text, structured: { batch: { v: 1, items } }, meta: Object.keys(tickets).length ? { 'life-hub/card': { tickets } } : undefined };
+}
+
+async function propose(context, destination, candidateType, payload, extra) {
+  const envelope = await envelopeOf(context, destination, candidateType, payload);
+  const { source, created_at: createdAt } = envelope;
   // The same change to a routine, or the same running goal, may be wanted again after an earlier one was rejected or applied, so only a plan
   // that is still open counts as a duplicate.
   if (candidateType === 'workout_plan' || candidateType === 'run_plan') {
@@ -816,9 +868,7 @@ async function propose(context, destination, candidateType, payload, extra) {
       if (raced) return bookDuplicate(context, raced);
     }
     if (error instanceof StoreFailure) throw error;
-    // Adapter validation failures carry no user data; report them as fixable input errors.
-    if (ADAPTER_ERROR.test(String(error?.message)))
-      throw new ToolInputError(`The proposal did not pass ${appName(destination)} validation. Check field formats and limits (dates as YYYY-MM-DD, a month needs a year, a day needs a month, https links, emotions from the list).`);
+    if (ADAPTER_ERROR.test(String(error?.message))) throw adapterFailure(destination);
     throw error;
   }
   const structured = { candidate_id: result.id, status: result.status, duplicate: result.duplicate };
@@ -961,24 +1011,13 @@ async function proposeStationDraw(context) {
 }
 
 const NO_STICKERBOOK_READ = 'This Life Hub connection may not see stickers. Ask the user to reconnect Life Hub in Claude and tick 「스티커 보기」 on the consent page.';
+const NO_RECAP_READ = 'This Life Hub connection may not read recent records. Ask the user to reconnect Life Hub in Claude and tick 「최근 기록 모아 보기」 on the consent page.';
 const NO_WORKOUT_READ = 'This Life Hub connection may not read workouts. Ask the user to reconnect Life Hub in Claude and tick 「운동 기록 읽기」 on the consent page.';
 
 /** Returns { content, structuredContent, isError? }, or null for an unknown tool. Throws only for server faults. */
 export async function callTool(name, args, context) {
   try {
     if (CARD_TOOL_NAMES.has(name)) return await callCardTool(name, args, context);
-    if (name === 'preview_reading_record') {
-      // Preview never touches D1, and is only exposed to ChatGPT, not Claude/Codex.
-      if (sourceFor(context) !== 'chatgpt') return null;
-      const draft = pick(args, readingSchema);
-      if (draft.state === 'completed' && draft.current_page !== undefined ||
-          draft.state === 'reading' && (draft.rating !== undefined || draft.liked !== undefined))
-        throw new ToolInputError('Reading updates use current_page; completed books use rating/liked.');
-      return {
-        content: [{ type: 'text', text: 'Reading draft prepared for letterbookxd: ' + JSON.stringify(draft) + '. Nothing has been saved. Review and submit the card; when unavailable, ask the user to confirm before proposing.' }],
-        structuredContent: { draft, destination: 'letterbookxd', status: 'preview' },
-      };
-    }
     let outcome;
     if (name === 'propose_food_meal') {
       const p = pick(args, mealSchema);
@@ -1001,6 +1040,9 @@ export async function callTool(name, args, context) {
     } else if (name === 'propose_book_entry') {
       if (sourceFor(context) !== 'claude') return null;
       outcome = await propose(context, 'letterbookxd', 'book_entry', pick(args, bookSchema));
+    } else if (name === 'propose_batch') {
+      if (sourceFor(context) !== 'claude') return null;
+      outcome = await proposeBatch(context, args);
     } else if (name === 'propose_station_draw') {
       pick(args ?? {}, { required: [], properties: {} });
       outcome = await proposeStationDraw(context);
@@ -1019,10 +1061,6 @@ export async function callTool(name, args, context) {
       outcome = await propose(context, 'kyeokyeoi', 'memory', pick(args, memorySchema));
     } else if (name === 'propose_region_visit') {
       outcome = await propose(context, 'kyeokyeoi', 'visit', pick(args, visitSchema));
-    } else if (name === 'propose_board_memo') {
-      if (sourceFor(context) !== 'claude') return null;
-      const { text } = pick(args, memoSchema);
-      outcome = await propose(context, 'board', 'memo', { text: text.replace(/\s+/g, ' ').trim() });
     } else if (name === 'read_stickers' || name === 'propose_sticker_notes') {
       if (sourceFor(context) !== 'claude') return null;
       if (!(context.scopes ?? []).includes(STICKERBOOK_READ)) throw new ToolInputError(NO_STICKERBOOK_READ);
@@ -1034,6 +1072,12 @@ export async function callTool(name, args, context) {
       const made = await stickerNotesPayload(context, pick(args, stickerNotesSchema));
       if (made.error) throw new ToolInputError(made.error);
       outcome = await propose(context, 'stickerbook', 'sticker_notes', made.payload);
+    } else if (name === 'read_recap') {
+      if (sourceFor(context) !== 'claude') return null;
+      if (!(context.scopes ?? []).includes(RECAP_READ)) throw new ToolInputError(NO_RECAP_READ);
+      const asked = pick(args ?? {}, readRecapSchema);
+      if (asked.days !== undefined && !RECAP_DAYS.includes(asked.days)) throw new ToolInputError(`days must be ${RECAP_DAYS.join(' or ')}.`);
+      return await readRecap(context, asked);
     } else if (name === 'read_workouts') {
       if (sourceFor(context) !== 'claude') return null;
       if (!(context.scopes ?? []).includes(WORKOUT_READ)) throw new ToolInputError(NO_WORKOUT_READ);

@@ -6,7 +6,7 @@
  * - propose_run_plan: the goal of the next run. The last run beside it comes from the summary too.
  */
 import { readCurrentSyncDoc } from '../sync/store.js';
-import { validWorkoutId, WORKOUT_PARTS, RUN_SECTIONS, RUN_MINUTES, RUN_NAME } from '../adapters/workout.js';
+import { easier, validWorkoutId, PLAN_EXERCISES, PLAN_SETS, PLAN_NOTE, REST_MIN, REST_MAX, WORKOUT_PARTS, RUN_SECTIONS, RUN_MINUTES, RUN_NAME } from '../adapters/workout.js';
 
 export const WORKOUT_READ = 'workout:read';
 const MAX_DAYS = 56;
@@ -23,7 +23,7 @@ export const workoutPlanSchema = Object.freeze({
   properties: {
     routine_id: { type: 'string', description: 'The routine\'s id from read_workouts.' },
     exercises: {
-      type: 'array', minItems: 1, maxItems: 20,
+      type: 'array', minItems: 1, maxItems: PLAN_EXERCISES,
       description: 'The WHOLE routine as it should become, in order. Repeat the exercises that stay the same: any exercise left out is REMOVED from the routine.',
       items: {
         type: 'object', additionalProperties: false, required: ['sets'],
@@ -39,7 +39,7 @@ export const workoutPlanSchema = Object.freeze({
             },
           },
           sets: {
-            type: 'array', minItems: 1, maxItems: 20, description: 'One item per set. Cardio has exactly one.',
+            type: 'array', minItems: 1, maxItems: PLAN_SETS, description: 'One item per set. Cardio has exactly one.',
             items: {
               type: 'object', additionalProperties: false, required: ['reps'],
               properties: {
@@ -49,13 +49,13 @@ export const workoutPlanSchema = Object.freeze({
               },
             },
           },
-          rest: { type: 'integer', description: 'Seconds of rest between sets, 10–900. Default: as it is now, or 90.' },
+          rest: { type: 'integer', description: `Seconds of rest between sets, ${REST_MIN}–${REST_MAX}. Default: as it is now, or 90.` },
           rule: {
             type: 'object', additionalProperties: false, required: ['set', 'below', 'reps'],
             description: 'Optional: if set number `set` gets fewer than `below` reps, the remaining sets change to this weight and reps. It must be easier than the plan (for assist: a larger weight).',
             properties: { set: { type: 'integer' }, below: { type: 'integer' }, weight: number('kg; leave out for bodyweight and time.'), reps: { type: 'integer' } },
           },
-          note: { type: 'string', description: 'One short Korean sentence shown under this exercise during the next workout: why it changed, or the answer to the user\'s memo. At most 200 characters.' },
+          note: { type: 'string', description: 'One short Korean sentence shown under this exercise during the next workout: why it changed, or the answer to the user\'s memo. At most ' + PLAN_NOTE + ' characters.' },
         },
       },
     },
@@ -139,9 +139,6 @@ async function newExerciseId(name) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(name));
   return 'lh-' + [...new Uint8Array(digest)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
-/** The app applies a rule only when it is easier than every set left. */
-const easier = (load, to, from) => (load === 'weight' || load === 'assist') && to.weight != null && from.weight != null && to.weight !== from.weight
-  ? (load === 'assist' ? to.weight > from.weight : to.weight < from.weight) : to.reps < from.reps;
 const plainName = (v) => String(v).normalize('NFC').replace(/\s+/g, '').toLowerCase();
 
 /** `{ payload }` for the adapter, or `{ error }` the model can fix. */
@@ -173,7 +170,7 @@ export async function workoutPlanPayload(context, plan) {
     if (!is) return { error: `Unknown exercise_id ${JSON.stringify(e.exercise_id)}. Use an id from read_workouts, or new_exercise.` };
     const now = before.find((b) => b.exercise_id === is.id);
     const rest = is.load === 'cardio' ? 0 : e.rest ?? now?.rest ?? 90;
-    if (is.load !== 'cardio' && rest < 10) return { error: 'rest is 10–900 seconds.' };
+    if (is.load !== 'cardio' && (rest < REST_MIN || rest > REST_MAX)) return { error: `rest is ${REST_MIN}–${REST_MAX} seconds.` };
     if (e.rule && e.rule.set >= e.sets.length) return { error: `${is.name}: rule.set must leave at least one set after it.` };
     if (e.rule && !e.sets.slice(e.rule.set).every((s) => easier(is.load, e.rule, s)))
       return { error: `${is.name}: the rule must make the remaining sets easier (for assist, a larger weight).` };

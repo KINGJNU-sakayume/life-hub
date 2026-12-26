@@ -338,11 +338,13 @@ test('end to end: Life Board keeps its layout with board:sync; a B1 grant must r
   } finally { env.DB.close(); }
 });
 
-/* ---------- B4: Claude memos (destination board, type memo, approved in cards only) ---------- */
+/* ---------- B4: memos (destination board, type memo; no longer proposed, the inbox drains what was approved) ---------- */
 
 const { toBoardCandidate } = await import('../src/adapters/board.js');
 const { handleMcpRequest } = await import('../src/mcp/protocol.js');
 const { handleInboxRequest } = await import('../src/inbox/api.js');
+const { insertCandidate, issueCardTicket } = await import('../src/server/store.js');
+const { pendingCounts } = await import('../src/board/store.js');
 const memoEnvelope = (patch = {}, payload = { text: '시청은 늘고 독서는 잠시 쉬었어요.' }) => ({
   hub_version: 1, destination: 'board', source: 'claude', source_ref: 'claude-mcp:2026-11-05', idempotency_key: 'memo-key-0001',
   created_at: '2026-11-05T06:00:00Z', candidate_type: 'memo', payload, ...patch,
@@ -358,37 +360,35 @@ test('memo contract: Claude only, 1–160 characters, one plain paragraph', () =
   ]) assert.throws(() => toBoardCandidate(memoEnvelope(patch, payload)), undefined, why);
 });
 
-test('memo flow: Claude proposes, only the card approves, the board reads approved memos and sends the receipt', async () => {
+test('memos: no longer proposed or decided in a card, but one approved earlier still reaches the board', async () => {
   const db = new TestD1();
   let seq = 0;
-  const rpc = async (method, params, { source = 'claude', scopes = ['hub:propose', 'hub:approve'] } = {}) => (await (await handleMcpRequest(new Request('https://hub.example/mcp', {
+  const rpc = async (method, params, source = 'claude') => (await (await handleMcpRequest(new Request('https://hub.example/mcp', {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'MCP-Protocol-Version': '2025-06-18' },
     body: JSON.stringify({ jsonrpc: '2.0', id: ++seq, method, params }),
-  }), { db, ownerId: 'demo-owner', now: () => NOW, allowedOrigins: ['https://hub.example'], scopes, source, appUrls: {} })).json());
+  }), { db, ownerId: 'demo-owner', now: () => NOW, allowedOrigins: ['https://hub.example'], scopes: ['hub:propose', 'hub:approve'], source, appUrls: {} })).json());
   const inbox = (path, init) => handleInboxRequest(new Request('https://hub.example/board/v1' + path, init), { db, ownerId: 'demo-owner', now: () => NOW, destination: 'board', prefix: '/board/v1' });
   try {
-    for (const source of ['codex', 'chatgpt']) {
-      const names = (await rpc('tools/list', {}, { source, scopes: ['hub:propose'] })).result.tools.map((t) => t.name);
-      assert.ok(!names.includes('propose_board_memo'), `${source} does not see the memo tool`);
-      const r = await rpc('tools/call', { name: 'propose_board_memo', arguments: { text: '메모' } }, { source, scopes: ['hub:propose'] });
-      assert.ok(r.error || r.result?.isError, `${source} cannot call it`);
+    for (const source of ['claude', 'codex', 'chatgpt']) {
+      assert.ok(!(await rpc('tools/list', {}, source)).result.tools.some((t) => t.name === 'propose_board_memo'), source);
+      assert.equal((await rpc('tools/call', { name: 'propose_board_memo', arguments: { text: '메모' } }, source)).error.code, -32602, source);
     }
-    const listed = (await rpc('tools/list', {})).result.tools.find((t) => t.name === 'propose_board_memo');
-    assert.equal(listed._meta.ui.resourceUri, 'ui://life-hub/card-board.html', 'Claude gets the memo card');
+    // Memos stored before the removal: one approved, one still waiting.
+    const at = new Date(NOW).toISOString();
+    const approved = await insertCandidate(db, 'demo-owner', memoEnvelope(), at);
+    const waiting = await insertCandidate(db, 'demo-owner', memoEnvelope({ idempotency_key: 'memo-key-0002' }, { text: '기다리는 메모' }), at);
+    await db.prepare("UPDATE inbox SET status='approved',approved_at=? WHERE id=?").bind(at, approved.id).run();
 
-    const proposed = (await rpc('tools/call', { name: 'propose_board_memo', arguments: { text: '  시청은 늘고   독서는 잠시 쉬었어요.  ' } })).result;
-    assert.equal(proposed.structuredContent.status, 'pending');
-    const id = proposed.structuredContent.candidate_id, ticket = proposed._meta['life-hub/card'].ticket;
-    assert.equal((await (await inbox('/candidates?status=approved')).json()).candidates.length, 0, 'a pending memo never reaches the board');
+    const { ticket } = await issueCardTicket(db, 'demo-owner', waiting.id, NOW);
+    const tried = (await rpc('tools/call', { name: 'card_approve', arguments: { candidate_id: waiting.id, ticket, revision: 0 } })).result;
+    assert.equal(tried.isError, true, 'an old card cannot approve a memo any more');
+    assert.ok(!(await pendingCounts(db, 'demo-owner')).some((c) => c.destination === 'board'), 'nobody can decide it, so it is not counted as waiting');
 
-    const approved = (await rpc('tools/call', { name: 'card_approve', arguments: { candidate_id: id, ticket, revision: 0 } })).result;
-    assert.ok(!approved.isError, JSON.stringify(approved));
     const list = (await (await inbox('/candidates?status=approved')).json()).candidates;
-    assert.equal(list.length, 1);
-    assert.equal(list[0].candidate.payload.text, '시청은 늘고 독서는 잠시 쉬었어요.', 'whitespace normalized by the tool');
+    assert.deepEqual(list.map((c) => c.candidate.payload.text), ['시청은 늘고 독서는 잠시 쉬었어요.']);
     const receipt = await inbox('/receipts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: list[0].key, entity_type: 'memo', entity_id: 'memo-1' }) });
     assert.equal(receipt.status, 200, await receipt.clone().text());
-    assert.equal((await db.prepare('SELECT status FROM inbox WHERE id=?').bind(id).first()).status, 'confirmed');
+    assert.equal((await db.prepare('SELECT status FROM inbox WHERE id=?').bind(approved.id).first()).status, 'confirmed');
     const wrongType = await inbox('/receipts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: list[0].key, entity_type: 'meal', entity_id: 'x' }) });
     assert.equal(wrongType.status, 400, 'only memo receipts');
   } finally { db.close(); }

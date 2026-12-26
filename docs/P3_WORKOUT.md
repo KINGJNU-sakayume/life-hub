@@ -77,7 +77,14 @@ is none. Heart rate and routes are never uploaded. One phone writes it; there is
 
 Changed exercises are bold with the present numbers under them, unchanged ones are grey, removed ones are struck
 through. A running goal shows its sections, with the
-last run under the ones that differ. 「수정」 changes numbers only. The app has no review screen, so the registry marks it `cardOnly`: the card never
+last run under the ones that differ. 「수정」 changes weights, reps, sets (20 per exercise in all), rest (10–900 s) and the
+note; an empty weight means to be decided at the first set. A rule that would not make the rest easier is refused in the card and
+on the Hub (`checkWorkoutEdit`), because the app would ignore it silently; the card can turn the rule off.
+
+「변경 빼기」 puts an exercise back to its present numbers, so it is never removed from the routine by accident. A proposed new exercise has
+「빼기」 instead. 「다시 넣기」 restores the proposal, and with no change left the card offers only 「거절」.
+
+The app has no review screen, so the registry marks it `cardOnly`: the card never
 links to the app, and an expired card says to ask for the plan again.
 
 ## Setup

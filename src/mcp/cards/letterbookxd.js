@@ -9,6 +9,7 @@
  */
 import { cardDocument } from './shell.js';
 
+/** Also used by the batch card (batch.js), which shows `row` in its list and this body's own form while editing. */
 export const LETTERBOOKXD_CARD_BODY = String.raw`
 window.LH_BODY=(function(){
 var ST=[['reading','읽는 중'],['completed','완독']],STT={reading:'읽는 중',completed:'완독'};
@@ -27,6 +28,7 @@ function gap(c,p){var w=works(c,p);if(w.length!==1)return w.length?'같은 제�
 function line(p){return [p.author,p.publisher,p.volume?p.volume+'권':''].filter(Boolean).join(' · ');}
 var int=function(v,hi){var n=Number(v);return n>=1&&n<=hi&&Math.floor(n)===n?n:null;};
 var R={
+  row:function(c,h){var p=c.payload;return {title:p.title+(p.volume?' '+p.volume+'권':''),meta:[p.author,p.publisher,STT[p.state]+(p.current_page?' '+p.current_page+'쪽':''),p.rating?'★'.repeat(p.rating):'',h.date(p.date)].filter(Boolean).join(' · '),warn:gap(c,p)};},
   view:function(c,h){var p=c.payload,g=gap(c,p),m=line(p);
     return '<div><h2>'+h.esc(p.title)+'</h2>'+(m?'<p class="meta">'+h.esc(m)+'</p>':'')+'</div>'+
       h.facts([['상태',STT[p.state]+(p.current_page?' · '+p.current_page+'쪽':'')],['별점',p.rating?'★'.repeat(p.rating):''],['인생책',p.liked?'예':''],
@@ -54,6 +56,7 @@ function dup(c,p){var w=works(c,p.work);if(!w.length)return '';var ids=w.map(fun
   return '같은 책이 책장에 있어요'+(n?' · 같은 판본 '+n+'개':'');}
 function ed(e){return e.publisher+(e.volume?' '+e.volume+(/^[0-9]+$/.test(e.volume)?'권':''):'');}
 var K={
+  row:function(c){var p=c.payload;return {title:p.work.title,meta:[p.work.author,p.editions.map(ed).join(', ')].join(' · '),warn:dup(c,p)};},
   view:function(c,h){var p=c.payload,w=p.work,s=p.series,a=p.author_info,j=function(l){return l.filter(Boolean).join(' · ');};
     return '<div><h2>'+h.esc(w.title)+'</h2><p class="meta">'+h.esc(j([w.author,w.published_year,w.genre]))+'</p></div>'+
       h.facts([['판본',p.editions.map(ed).join(', ')],['시리즈',s?j([s.title,s.order?s.order+'번째':'']):''],['저자',a?j([a.name,a.birth_death,a.country]):''],['책장',dup(c,p)]])+
@@ -78,7 +81,7 @@ var K={
   preApprove:function(c){return dup(c,c.payload)?{message:'이미 책장에 같은 책이 있을 수 있어요. 승인하면 책장에서 합칠지 확인해요.',later:'책장에서 확인할게요'}:null;}
 };
 var by=function(c){return c.type==='book_entry'?K:R;};
-return {view:function(c,h){return by(c).view(c,h);},edit:function(c,h){return by(c).edit(c,h);},read:function(v,c){return by(c).read(v,c);},preApprove:function(c,h){return by(c).preApprove(c,h);}};
+return {row:function(c,h){return by(c).row(c,h);},view:function(c,h){return by(c).view(c,h);},edit:function(c,h){return by(c).edit(c,h);},read:function(v,c){return by(c).read(v,c);},preApprove:function(c,h){return by(c).preApprove(c,h);}};
 })();
 `;
 
