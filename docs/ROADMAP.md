@@ -7,7 +7,9 @@
 - **P3 — broader adapters** (켜켜이 done in code, see `P3_KYEOKYEOI.md`): achievement activity vs diary content distinction; letterbookxd reading work/edition/volume resolution; AniMan progress; sub verified station visits; kyeokyeoi confirmed memories/visits; music reviews and scopes; Diaryroulette today mission lookup. Add one site at a time with its domain tests.
 - **P4 — conversational convenience**: safe commands, status/replay visibility, optional scheduled daily Diaryroulette prompts and supported cross-app semantic links.
 - **P6 — device sync** (Hub side deployed, apps implemented): see `P6_SYNC.md`.
-- **P7 — board API** (Hub side B1–B5 deployed; all nine apps upload tiles): apps upload board tiles, the separate `board` site reads them, layout sync, approved Claude memos, roulette proposals. See `P7_BOARD.md`.
-- **P8 — chunked record storage** (not designed yet).
+- **P7 — board API** (Hub side B1–B5 deployed; all nine apps upload tiles): apps upload board tiles, the separate `board` site reads them, layout sync, roulette proposals. See `P7_BOARD.md`.
+- **P8 — batch review** (done in code): up to 20 proposals in one card. See `P8_BATCH.md`.
+- **P9 — recap** (done in code): recent records of every app, read-only. See `P9_RECAP.md`.
+- **P10 — chunked record storage** (not designed yet).
 
 Critical non-goal: do not publish anyone's personal data in a public repo or static Pages build.

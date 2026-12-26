@@ -13,11 +13,14 @@ plain text until 「수정」 is opened, and a selected chip toggles off when ta
 
 | Piece | Where | Notes |
 | --- | --- | --- |
-| Card resource | `ui://life-hub/card-<destination>.html`, `text/html;profile=mcp-app` | `resources/list`/`read` for Claude grants. `_meta.ui.csp` declares no domains (no network, no remote assets); `prefersBorder: false`. Each card < 25 KB, inline CSS/JS (`src/mcp/cards/`). |
+| Card resource | `ui://life-hub/card-<destination>.html`, `text/html;profile=mcp-app` | `resources/list`/`read` for Claude grants. `_meta.ui.csp` declares no domains (no network, no remote assets); `prefersBorder: false`. Each card < 30 KB (the batch card < 40 KB), inline CSS/JS (`src/mcp/cards/`). |
 | Tool → card | `propose_*` tools of a destination with a card get `_meta.ui.resourceUri` (Claude only) | Text `content` is unchanged, so text-only hosts work as before. |
 | Card data | result `structuredContent.card` | `{candidate_id, destination, app, app_url, type, label, status, revision, payload, needs_app_review, approve, refs?}`. `approve` is `ok`, `app` (the app does not accept card approval yet) or `scope` (grant without hub:approve). `refs` (e.g. 켜켜이's 시군구 list) is only in `card_*` results, which go to the card and not to the model; the first render's `card_refresh` brings it. |
 | Approval ticket | result `_meta["life-hub/card"].ticket` | 32 random bytes, base64url. Only its SHA-256 is stored (`card_tickets`, 7 days). Never in `content` or `structuredContent`. |
 | Body hooks | `src/mcp/cards/shell.js` | `view`/`edit`/`read`, optional `bind`, `preApprove`, `noEdit`, `approveLabel`, `foot`, `mount`, `afterApprove`, extra body CSS. |
+| Field errors | `read()` → `{ error, field }` | The shell shows the message, marks the field (`aria-invalid`) and moves the focus there. Half-typed dates and numbers are refused, not dropped. |
+| Several candidates | `ui://life-hub/card-batch.html` | [P8_BATCH.md](P8_BATCH.md). Adds the read-only app tool `card_batch_refresh`; decisions still use the tools below, one candidate per call. |
+| Read-only | `ui://life-hub/card-recap.html` | [P9_RECAP.md](P9_RECAP.md). No ticket, no actions. |
 | Card actions | `card_refresh`, `card_edit`, `card_approve`, `card_reject` | `_meta.ui.visibility: ["app"]`, listed only for a Claude grant with `hub:approve`. |
 | Bridge | `ui/initialize` → `ui/notifications/initialized`, `ui/notifications/tool-result`, `tools/call`, `ui/open-link`, `ui/notifications/size-changed`, `host-context-changed` (theme) | Hand-written in `shell.js`. A card re-drawn from history calls `card_refresh` once to show the current state. |
 

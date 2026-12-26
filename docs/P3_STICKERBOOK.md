@@ -22,7 +22,8 @@ stickers that wait, proposes descriptions in one card, and the app takes the app
 - **First approval wins.** Approval and taking the stickers are one transaction (`approveStickers`). Stickers deleted, asked again or taken
   by another card are left out; the card says how many. With none left, nothing is approved.
 - **Receiving.** `GET /approved` gives 20 cards at a time in a fixed number of queries; the app confirms them and asks again until none is left.
-- **Taken out** (`removed`) stickers keep waiting. The card has no button that rejects everything.
+- **Taken out** (`removed`) stickers keep waiting. 「전체 거절」 asks once more and rejects the card; its stickers keep waiting too
+  and can be described again.
 - **The model writes only `name` and `note`.** It returns the `request` it read, and a different one in the table refuses the proposal, so a
   description cannot land on content Claude did not see. An owner's own name (`named`) and the artist come from the table. A card edit may
   change only name, note and `removed` (`checkStickerEdit`).
